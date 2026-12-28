@@ -14,6 +14,7 @@ import sqlalchemy as sa
 from core import cats_gate, memory_search, memory_shelf, query_parse
 from core.db import get_engine
 from core.memory_mcp_scope import TrustedScope
+from core.owner import require_owner
 from core.people import RELATIONS, owner_fact
 
 MAX_FACTS = 10
@@ -42,15 +43,15 @@ def _fact(m) -> Dict[str, Any]:
             "category": m.category, "date": m.date or ""}
 
 
-def _placement(ids: List[int]) -> Dict[int, Tuple[str, str, str]]:
+def _placement(ids: List[int], user_id: str) -> Dict[int, Tuple[str, str, str]]:
     """id факта → (код темы, код раздела, название раздела): где факт лежит в справочнике. Факт без раздела не в словаре."""
     if not ids:
         return {}
     with get_engine().connect() as conn:
         rows = conn.execute(sa.text(
             "SELECT m.id, t.code AS tcode, s.code AS scode, s.name AS sname FROM memories m "
-            "JOIN memory_sections s ON s.id = m.section_id JOIN memory_topics t ON t.id = s.topic_id WHERE m.id = ANY(:i)"),
-            {"i": ids}).all()
+            "JOIN memory_sections s ON s.id = m.section_id JOIN memory_topics t ON t.id = s.topic_id WHERE m.id = ANY(:i) AND m.user_id = :u"),
+            {"i": ids, "u": require_owner(user_id)}).all()
     return {int(r.id): (r.tcode, r.scode, r.sname) for r in rows}
 
 
@@ -122,7 +123,7 @@ def build_blocks(user_id: str, res, scope: TrustedScope, limit: int = MAX_FACTS)
             if m is not None and scope.category_open(m.category):
                 entries.append((m.person_id, m.cat_id, _fact(m)))
     entries = entries[:limit]
-    where = _placement([e[2]["id"] for e in entries if e[2].get("id")])
+    where = _placement([e[2]["id"] for e in entries if e[2].get("id")], user_id)
     for _p, _c, f in entries:
         t, sc, sn = where.get(f.get("id"), (None, None, ""))
         f.update(topic=t, section=sc, section_name=sn)
@@ -241,7 +242,7 @@ async def _structured(user_id: str, scope: TrustedScope, body: Any) -> memory_se
             continue
         read = await asyncio.to_thread(lambda: memory_shelf.read(user_id, sub, scope, topics=topics, asked=asked, words=words,
                                                                  only=only))
-        loaded = await asyncio.to_thread(memory_search._load, [f.id for f in read.facts])
+        loaded = await asyncio.to_thread(memory_search._load, [f.id for f in read.facts], user_id)
         hits = [memory_search.Hit(memory_id=f.id, score=0.0, memory=loaded[f.id], topic=f.topic, section=f.section,
                                   section_name=f.section_name) for f in read.facts if f.id in loaded]
         groups.append(memory_search.Group(person_id=sub.id if sub.kind == "person" else None,

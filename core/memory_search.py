@@ -134,7 +134,7 @@ def _person_sql(person_ids: Optional[Sequence[int]], params: dict, subject_self:
     и с человеком, и с котом); subject_self — только факты владельца: без person_id ЛИБО привязанные к карточке «Я»."""
     if subject_self:
         return (" AND (person_id IS NULL OR EXISTS (SELECT 1 FROM people s "
-                "WHERE s.id = memories.person_id AND s.is_self))")
+                "WHERE s.id = memories.person_id AND s.user_id = memories.user_id AND s.is_self))")
     conds = []
     if person_ids:
         params["pids"] = [int(p) for p in person_ids]
@@ -193,18 +193,18 @@ def _vector_leg(query: str, scope: str, user_id: str, person_ids, n: int, subjec
         return []
 
 
-def _load(ids: List[int]) -> Dict[int, Memory]:
+def _load(ids: List[int], user_id: str) -> Dict[int, Memory]:
     if not ids:
         return {}
-    q = sa.select(memories).where(memories.c.id.in_(ids))
+    q = sa.select(memories).where(memories.c.id.in_(ids), memories.c.user_id == require_owner(user_id))
     with get_engine().connect() as conn:
         rows = conn.execute(q).fetchall()
     return {int(r.id): _row_to_memory(r) for r in rows}
 
 
-async def load_shown(ids: List[int]) -> Dict[int, Memory]:
+async def load_shown(ids: List[int], user_id: str) -> Dict[int, Memory]:
     """The facts of an answer by their ids, to show them again. A negative id is a fact of the cat app, asked there."""
-    found = await asyncio.to_thread(_load, [i for i in ids if i > 0])
+    found = await asyncio.to_thread(_load, [i for i in ids if i > 0], user_id)
     away = {i for i in ids if i < 0}
     if away:
         from core import memory_domains
@@ -348,7 +348,7 @@ async def hybrid_search(
     _t("legs", {"fts": list(fts_ids), "vec": [i for i, _ in vec], "vec_scores": [sc for _, sc in vec]})
     if not hits:
         return []
-    loaded = await asyncio.to_thread(_load, [h.memory_id for h in hits])
+    loaded = await asyncio.to_thread(_load, [h.memory_id for h in hits], user_id)
     final: List[Hit] = []
     for h in hits:
         m = loaded.get(h.memory_id)
@@ -483,12 +483,12 @@ def _resolve_cats(user_id: str, mentions: List[str], quiet: bool = False) -> Lis
         return []
 
 
-def _people_labels(person_ids: Sequence[int]) -> Dict[int, str]:
+def _people_labels(person_ids: Sequence[int], user_id: str) -> Dict[int, str]:
     if not person_ids:
         return {}
     with get_engine().connect() as conn:
-        rows = conn.execute(sa.text("SELECT id, name, notes, relation, about FROM people WHERE id = ANY(:i)"),
-                            {"i": [int(i) for i in person_ids]}).all()
+        rows = conn.execute(sa.text("SELECT id, name, notes, relation, about FROM people WHERE id = ANY(:i) AND user_id = :u"),
+                            {"i": [int(i) for i in person_ids], "u": require_owner(user_id)}).all()
     out = {}
     for r in rows:
         if r.relation or r.about:               # «Сёма Лисов — друг, …» (карточка «кто это»)
@@ -537,7 +537,7 @@ def _direct_rows(col: str, ent_id: int, type_sql: str, types: Sequence[str], use
     """)
     with get_engine().connect() as conn:
         rows = [(r[0], r[1]) for r in conn.execute(sql, params).all()]
-    loaded = _load([i for i, _ in rows])
+    loaded = _load([i for i, _ in rows], user_id)
     rank = {"important": 0, "likes": 1, "dislikes": 2}
     picked = []
     for i, stored in rows:
@@ -588,7 +588,7 @@ async def _cats_elsewhere(plan, user_id: str, scope, topics, hint: str, hybrid) 
     groups: List[Group] = []
     if plan.people:
         ids = [p["id"] for p in plan.people]
-        labels = await asyncio.to_thread(_people_labels, ids)
+        labels = await asyncio.to_thread(_people_labels, ids, user_id)
         found = await hybrid("hybrid_person", plan.subject, plan.types, person_ids=ids, hint=hint)
         for p in plan.people:
             hits = [h for g in found.groups for h in g.hits if h.memory.person_id == p["id"]]
@@ -623,7 +623,7 @@ def _shelf_groups(user_id: str, plan, scope, query: str) -> List[Group]:
     if plan.subject == "self" or (plan.subject == "unclear" and not plan.people and not plan.cats):
         subjects.append((shelf.Subject("self"), ""))
     else:
-        labels = _people_labels([p["id"] for p in plan.people])
+        labels = _people_labels([p["id"] for p in plan.people], user_id)
         subjects += [(shelf.Subject("person", p["id"]), labels.get(p["id"], p["name"])) for p in plan.people]
         subjects += [(shelf.Subject("cat", c["id"]), c["name"]) for c in plan.cats]
     groups: List[Group] = []
@@ -632,7 +632,7 @@ def _shelf_groups(user_id: str, plan, scope, query: str) -> List[Group]:
         read = shelf.read(user_id, subj, scope, topics=hint.topics, asked=asked, words=words)
         if not read.facts:
             continue
-        loaded = _load([f.id for f in read.facts])
+        loaded = _load([f.id for f in read.facts], user_id)
         hits = [Hit(memory_id=f.id, score=0.0, memory=loaded[f.id], topic=f.topic, section=f.section,
                     section_name=f.section_name) for f in read.facts if f.id in loaded]
         groups.append(Group(label=label, person_id=subj.id if subj.kind == "person" else None,
@@ -644,7 +644,7 @@ def also_hits(user_id: str, scope, words, hint, only: Optional[str] = None) -> L
     """«Ещё нашлось» (#477) как попадания с темой и разделом: общий код для MCP и всего, что читает полку."""
     from core import memory_shelf as shelf
     found = shelf.also_found(user_id, scope, words, hint, only=only)
-    loaded = _load([f.id for f in found])
+    loaded = _load([f.id for f in found], user_id)
     return [Hit(memory_id=f.id, score=0.0, memory=loaded[f.id], topic=f.topic, section=f.section, section_name=f.section_name)
             for f in found if f.id in loaded]
 
@@ -742,7 +742,7 @@ async def _answer(query: str, user_id: str = "", scope: str = "", k: int = DEFAU
             return shelved
 
     if plan.subject in ("person", "ambiguous", "cat"):
-        labels = await asyncio.to_thread(_people_labels, [p["id"] for p in plan.people])
+        labels = await asyncio.to_thread(_people_labels, [p["id"] for p in plan.people], user_id)
         if plan.intent == "birthday" and plan.people and topics is not None and not topics.allows_people:
             return Result(route="none", kind="none", subject=plan.subject)   # тема «Люди» закрыта и для ДР
         if plan.intent == "birthday" and plan.people:        # у кота ДР не хранится: только блоки людей

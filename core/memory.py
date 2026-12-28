@@ -1805,7 +1805,7 @@ async def auto_suggest_memory(
     )
 
 
-async def expand_all_facts(call) -> None:
+async def expand_all_facts(call, user_id: str) -> None:
     """Кнопка «Все факты (N)» под сгенерированным ответом: показывает прежний список с чекбоксами
     («неактуально» / удаление / восстановление работают как в обычном поиске)."""
     await call.answer()
@@ -1816,7 +1816,7 @@ async def expand_all_facts(call) -> None:
         await call.message.answer("⏱ Этот список уже устарел — спроси ещё раз.")
         return
     ids = [i for g in st.get("groups", []) for i in g.get("ids", [])]
-    loaded = await _memory_search.load_shown(ids)
+    loaded = await _memory_search.load_shown(ids, user_id)
     mems = [loaded[i] for i in ids if i in loaded]
     if not mems:
         await call.message.answer("🧠 Этих записей уже нет.")

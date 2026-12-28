@@ -106,7 +106,6 @@ KNOWN_UNSCOPED: set[str] = {
     "arcana/repos/pg_rituals_repo.py:_select_rituals",
     "core/auth_grants.py:_display_name_sync",
     "core/booking/repo.py:_get_for_job_sync",     # reminder jobs: armed over every owner's bookings
-    "core/memory_search.py:_load",
     "core/repos/pg_identity_repo.py:_get_all_sync",
     "core/repos/pg_identity_repo.py:_get_by_notion_id_sync",
     "core/repos/pg_identity_repo.py:_get_by_tg_id_sync",
@@ -144,16 +143,8 @@ def test_the_list_of_old_places_only_shrinks():
 
 
 KNOWN_UNSCOPED_WRITES: set[str] = {
-    "core/memory_look.py:_placement",
-    "core/memory_search.py:_people_labels",
-    "core/memory_search.py:_person_sql",
-    "core/memory_shelf.py:_subject_sql",
     "core/name_mentions.py:named",
     "core/repos/pg_cats_repo.py:sync_norm",
-    "core/repos/pg_memory_consolidate_repo.py:_archive",
-    "core/repos/pg_memory_proposals_repo.py:_restore",
-    "core/repos/pg_memory_proposals_repo.py:index_rows",
-    "core/repos/pg_memory_proposals_repo.py:rewrite",
     "core/repos/pg_people_repo.py:_delete_person",
     "core/repos/pg_people_repo.py:_move_accounts",
     "core/repos/pg_people_repo.py:confirmed_facts",

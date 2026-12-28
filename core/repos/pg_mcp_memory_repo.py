@@ -96,7 +96,7 @@ def merge_write(user_id: str, memory_id: int, old_text: str, merged: str) -> Opt
         if row is None or row.is_archived or row.fact_text != old_text:
             return None
         prev = {col: getattr(row, col) for col in _PREV_COLS}
-        pg_memory_proposals_repo.rewrite(c, row, merged)
+        pg_memory_proposals_repo.rewrite(c, user_id, row, merged)
         write_id = int(c.execute(text(
             "INSERT INTO mcp_memory_writes (user_id, memory_id, op, fact_after, prev) "
             "VALUES (:u, :m, 'updated', :f, CAST(:p AS jsonb)) RETURNING id"),
@@ -137,7 +137,7 @@ def undo_write(user_id: str, write_id: int) -> Dict[str, Any]:
                 return {"outcome": "changed_since", **base}
             if prev.get("review_status") != "confirmed":      # the write confirmed it and retired the older fact
                 pg_memory_proposals_repo.revive_replaced(c, user_id, w.memory_id)
-            c.execute(memories.update().where(memories.c.id == w.memory_id).values(
+            c.execute(memories.update().where(memories.c.id == w.memory_id, memories.c.user_id == user_id).values(
                 **{col: prev.get(col) for col in _PREV_COLS if col in prev}, updated_at=text("now()")))
             c.execute(text("UPDATE memories SET embedding = NULL WHERE id = :i"), {"i": w.memory_id})
             pg_memory_proposals_repo.release_lock(c, user_id, [w.memory_id])                 # the link as it was: so is the lock it brought (#423)

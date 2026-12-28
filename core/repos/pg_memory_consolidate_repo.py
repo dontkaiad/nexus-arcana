@@ -14,6 +14,7 @@ from core import atelier
 from core.db import get_engine
 from core.memory_cleanup import RELATIONS
 from core.memory_import import Subject, build_key
+from core.owner import require_owner
 from core.people import owner_fact
 from core.repos import pg_fact_sources_repo, pg_memory_proposals_repo
 
@@ -85,9 +86,9 @@ def reject_facts(c, user_id: str, g, rows, *, status: str = "facts_rejected") ->
     _close(c, g.id, status, None, _state(rows))
 
 
-def _archive(c, ids: Sequence[int], into: Optional[int] = None) -> None:
-    c.execute(text("UPDATE memories SET is_archived = true, merged_into = :k, updated_at = now() WHERE id = ANY(:i)"),
-              {"k": into, "i": list(ids)})
+def _archive(c, user_id: str, ids: Sequence[int], into: Optional[int] = None) -> None:
+    c.execute(text("UPDATE memories SET is_archived = true, merged_into = :k, updated_at = now() WHERE id = ANY(:i) AND user_id = :u"),
+              {"k": into, "i": list(ids), "u": require_owner(user_id)})
 
 
 def _materialize(c, user_id: str, value: str, sources, g, target: Dict[str, Any], related: Optional[int]):
@@ -116,7 +117,7 @@ def _materialize(c, user_id: str, value: str, sources, g, target: Dict[str, Any]
          "lk": any(r.locked for r in sources),
          "author": newest.quote_author, "platform": newest.source_platform, "chat": newest.source_chat_id}).scalar_one()      # the owner's lock on any source stays on the result (#423)
     pg_fact_sources_repo.copy_in(c, user_id, [r.id for r in sources], new)          # the summary has every source of its facts (#422)
-    _archive(c, [r.id for r in sources], new)
+    _archive(c, user_id, [r.id for r in sources], new)
     return new, owner_fact(value, name, pid), True
 
 
@@ -190,7 +191,7 @@ def _split(c, user_id: str, g, rows, data: dict) -> Tuple[int, List[Tuple[int, s
         c.execute(text("UPDATE memories SET created_at = :t WHERE id = :i"), {"t": source.created_at, "i": new})
         created.append(new)
         to_embed.append((new, embed))
-    _archive(c, [source.id], created[0])
+    _archive(c, user_id, [source.id], created[0])
     _close(c, g.id, "accepted", created[0], _state(rows, created=created))
     return created[0], to_embed
 
@@ -217,7 +218,7 @@ def accept(c, user_id: str, g, rows, *, summary: Optional[str] = None,
         return None, []
     if action in ("appearance", "item", "routine"):
         made = _to_atelier(c, user_id, action, final, {**data, "card": g.id})
-        _archive(c, [r.id for r in rows])
+        _archive(c, user_id, [r.id for r in rows])
         _close(c, g.id, "accepted", None, _state(rows, atelier=made))
         return None, []
 

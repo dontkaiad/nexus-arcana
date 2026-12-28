@@ -80,7 +80,7 @@ class Subject:
 def _subject_sql(subject: Subject, params: dict) -> str:
     if subject.kind == "self":
         return (" AND memories.cat_id IS NULL AND (memories.person_id IS NULL OR EXISTS "
-                "(SELECT 1 FROM people sp WHERE sp.id = memories.person_id AND sp.is_self))")
+                "(SELECT 1 FROM people sp WHERE sp.id = memories.person_id AND sp.user_id = memories.user_id AND sp.is_self))")
     if subject.kind == "person":
         params["sid"] = int(subject.id)
         return " AND memories.person_id = :sid"
