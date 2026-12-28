@@ -9,7 +9,7 @@ from core import classifier as clf
 from core.budget_lines import fixed_line, fixed_part
 from nexus.agent import live
 from tests.test_agent_brain import Model, use
-from tests.test_agent_hands import U, _sql, world  # noqa: F401 — the fixture
+from tests.test_agent_hands import U, _message, _sql, world  # noqa: F401 — the fixture
 
 LINES = "SELECT name, amount FROM budget_lines WHERE user_id = :u AND is_active ORDER BY id"
 
@@ -133,3 +133,50 @@ async def test_the_old_way_saves_the_line_whatever_the_model_called_it(monkeypat
     await clf.process_item({"type": "expense", "amount": 500, "title": "интернет"}, "постоянный расход интернет 500",
                            MagicMock(), {}, "u")
     assert saved.await_count == 1 and add.await_count == 0
+
+
+@pytest.mark.parametrize("words", [
+    "расход на обязательную прививку коту 900", "платёж за обязательную страховку 5000", "траты на постоянных клиентов 700",
+    "убери обязательную встречу", "удали постоянную задачу"])
+def test_a_preposition_or_a_meeting_is_no_fixed_line(words):
+    assert not fixed_line(words)
+
+
+@pytest.mark.parametrize("words, other, line", [
+    ("такси 450 плюс постоянный расход облако 200", 450, 200),
+    ("такси 450 постоянный расход облако 200", 450, 200),
+    ("постоянный расход облако 200 а такси 450", 450, 200),
+])
+def test_of_two_sums_only_the_one_of_the_phrase_is_the_line(words, other, line):
+    assert fixed_part(words, other) == "" and fixed_part(words, line)
+
+
+@pytest.mark.parametrize("words", ["такси 200 и постоянный расход облако 200",
+                                   "разовый расход такси 200, постоянный расход облако 200"])
+def test_equal_sums_are_told_apart_by_the_name(words):
+    assert fixed_part(words, 200, "такси") == "" and fixed_part(words, 200, "облако")
+
+
+@pytest.mark.parametrize("words", [
+    "постоянный расход вода и свет 500", "постоянный расход интернет, домашний 500",
+    "добавь ежемесячный платёж облако и диск 500", "постоянный расход интернет\n500", "интернет 500, постоянный расход",
+    "внеси ежемесячный платёж облако 500", "внеси в постоянные расходы интернет 500",
+    "постоянный расход интернет 100 мбит 500", "постоянный расход интернет 5 числа 500"])
+def test_the_one_sum_of_the_line_is_found(words):
+    assert fixed_line(words) and fixed_part(words, 500)
+
+
+async def test_the_sum_given_after_a_question_is_the_line(world, monkeypatch):
+    spent = _spent()
+    one_off = use("plan", action="one_off", name="интернет", category="💻 Подписки")
+    Model(monkeypatch, [one_off], [one_off])
+    await world.say("постоянный расход интернет")
+    asked = next(m for m in reversed(world.bot.sent) if getattr(m, "text", None))
+    await world.say("500", reply_to=_message(world.bot, asked.text, message_id=world.bot.last_id))
+    assert _lines() == [("интернет", 500.0)] and _spent() == spent
+
+
+def test_the_sum_of_another_thing_stays_a_spending():
+    assert fixed_part("такси 450, постоянный расход интернет", 450, "такси") == ""
+    assert fixed_part("постоянный расход интернет, такси 450", 450, "такси") == ""
+    assert fixed_part("постоянный расход интернет, домашний 500", 500, "интернет")

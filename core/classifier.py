@@ -1343,7 +1343,8 @@ async def process_item(data: Dict[str, Any], original_text: str, msg, clarify: d
     logger.info("process_item: type=%r data=%s", kind, memory_secrets.hide(data))
 
     # a fixed line of the budget is never written as one spending, whatever the model called it
-    part = fixed_part(original_text, data.get("amount") or 0) if kind in ("expense", "one_time_expense") else ""
+    part = fixed_part(original_text, data.get("amount") or 0,
+                      str(data.get("title") or data.get("description") or "")) if kind in ("expense", "one_time_expense") else ""
     if part:                                             # only its own part: the other sums of the message stay
         kind, data = "memory_save", {"type": "memory_save", "text": part}
 

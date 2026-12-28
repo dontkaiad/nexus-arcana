@@ -63,20 +63,21 @@ async def apply(ctx, msg, calls: List[Dict[str, Any]]) -> Outcome:
     if not amounts:
         return Outcome(question="Какая сумма? Ответь числом.", choices={NO: None})
     named = [{**c, "what": c.get("name") or ""} for c in calls]
+    spoken = text if text == ctx.text else f"{ctx.text}\n{ctx.heard}"         # «какая сумма?» is answered with the sum alone
     if len(amounts) > 1:
         choices = {}
         for at, (value, _place) in enumerate(amounts[:3]):
-            one = _as_fixed(_todo(ctx, money._call_of(named, text, amounts, at)), text, value)
+            one = _as_fixed(_todo(ctx, money._call_of(named, text, amounts, at)), spoken, value)
             choices[f"{one['name'][:20]} {money.shown(value)}"] = {**one, "amount": value}
         return Outcome(question="Тут не одна сумма. Какую взять? Остальное пришли отдельно.",
                        choices={**choices, NO: None})
-    one = _as_fixed(_todo(ctx, money._call_of(named, text, amounts, 0)), text, amounts[0][0])
+    one = _as_fixed(_todo(ctx, money._call_of(named, text, amounts, 0)), spoken, amounts[0][0])
     return await run(ctx, msg, {**one, "amount": amounts[0][0]})
 
 
 def _as_fixed(todo: dict, text: str, amount: float) -> dict:
     """A «one-off» for words about a fixed line is the fixed line, whatever the model picked."""
-    if todo["op"] == "one_off" and budget_lines.fixed_part(text, amount):
+    if todo["op"] == "one_off" and budget_lines.fixed_part(text, amount, todo["name"]):
         return {**todo, "op": "fixed_set"}
     return todo
 

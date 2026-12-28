@@ -23,49 +23,91 @@ MANUAL_TAG = "[ручной]"
 # «постоянный расход …», «убери обязательный платёж …»: a line of the plan that repeats every month, never one spending
 _ADJ = r"(?:постоянн|обязательн|ежемесячн)(?:ый|ая|ые|ых|ым|ого|ую|ой)(?![а-яё])"
 _NOUN = r"(?:расход|трат|плат[её]ж)[а-яё]*"
+# «расход интернет постоянный»: one word between, never a preposition («расход на обязательную прививку» is a spending)
+_BETWEEN = r"(?:\s+(?!(?:на|за|по|для|в|во|от|с|со|к|ко|о|об|у|из|при|про)(?![а-яё]))[а-яё]+)?"
 _FIXED_LINE_RE = re.compile(
-    rf"(?<![а-яё])(?:{_ADJ}\s+{_NOUN}|{_NOUN}(?:\s+[а-яё]+)?\s+{_ADJ}"
-    r"|(?:убери|измени|поменяй|удали)[а-яё]*\s+(?:постоянн|обязательн)[а-яё]*(?!\s*(?:встреч|задач|дел|напомин|созвон|визит)))",
+    rf"(?<![а-яё])(?:{_ADJ}\s+{_NOUN}|{_NOUN}{_BETWEEN}\s+{_ADJ}"
+    r"|(?:убери|измени|поменяй|удали)[а-яё]*\s+(?:постоянн|обязательн)[а-яё]*(?![а-яё])"
+    r"(?!\s*(?:встреч|задач|дел|напомин|созвон|визит)))",
     re.IGNORECASE)
-# «оплатила ежемесячный платёж 500» is money already gone: an ordinary spending
-_PAID_RE = re.compile(r"(?<![а-яё])(?:оплатил|заплатил|внесл|вн[её]с|перев[её]л|отдал|списал)[а-яё]*", re.IGNORECASE)
-_CLAUSE_RE = re.compile(r"[;\n]+|,\s+|\.\s+|(?<![а-яё])и(?![а-яё])", re.IGNORECASE)
+# «оплатила ежемесячный платёж 500» is money already gone: an ordinary spending («внеси» is a command, not a payment)
+_PAID_RE = re.compile(r"(?<![а-яё])(?:(?:оплатил|заплатил|внесл|перев[её]л|отдал|списал)[а-яё]*|вн[её]с(?![а-яё]))",
+                      re.IGNORECASE)
+_CLAUSE_END_RE = re.compile(r"[;\n+]+|,\s+|\.\s+|(?<![а-яё])(?:и|а|плюс)(?![а-яё])", re.IGNORECASE)
+# numbers that are no sum: a date, a day, a size of a tariff
+_NOT_SUM_RE = re.compile(
+    r"\d{1,2}[./]\d{1,2}(?:[./]\d{2,4})?|(?<![а-яё])(?:в|с|до)\s+\d{1,2}(?![\d.,])(?!\s*(?:₽|р(?![а-яё])|руб|к(?![а-яё])|тыс))"
+    r"|\d+\s*(?:%|(?:мбит|гб|тб|шт|кг|мл|числ[а-я]*|дн[а-я]*|месяц[а-я]*|год[а-я]*)(?![а-яё]))", re.IGNORECASE)
 _AMOUNT_RE = re.compile(r"(\d{1,3}(?:[ \u00a0]\d{3})+|\d+(?:[.,]\d+)?)\s*(тыс[а-я]*|[кk](?![а-яёa-z]))?", re.IGNORECASE)
 
 
-def _clauses(text: str) -> List[str]:
-    """The parts of a message; a part with no word of its own («…, 500») belongs to the one before it."""
-    out: List[str] = []
-    for part in _CLAUSE_RE.split(text or ""):
-        if out and not re.search(r"[а-яёa-z]{3,}", part, re.IGNORECASE):
-            out[-1] += " " + part
-        elif part.strip():
-            out.append(part.strip())
-    return out
+def _clause(text: str, at: int) -> tuple:
+    """Where the clause holding the position starts and ends."""
+    start, end = 0, len(text)
+    for m in _CLAUSE_END_RE.finditer(text):
+        if m.end() <= at:
+            start = m.end()
+        elif m.start() >= at:
+            end = m.start()
+            break
+    return start, end
 
 
-def _is_fixed(clause: str) -> bool:
-    return bool(_FIXED_LINE_RE.search(clause)) and not _PAID_RE.search(clause)
+def _phrases(text: str) -> list:
+    """The places that speak of a fixed line and of no payment already made."""
+    return [m for m in _FIXED_LINE_RE.finditer(text) if not _PAID_RE.search(text[slice(*_clause(text, m.start()))])]
 
 
 def fixed_line(text: str) -> bool:
     """Whether some part of the message speaks of a fixed line."""
-    return any(_is_fixed(c) for c in _clauses(text))
+    return bool(_phrases(text or ""))
 
 
-def _amounts(clause: str) -> List[float]:
-    return [float(re.sub(r"[ \u00a0]", "", number).replace(",", ".")) * (1000 if unit else 1)
-            for number, unit in _AMOUNT_RE.findall(clause)]
+def _sums(text: str) -> list:
+    """(value, start, end) of every sum."""
+    clean = _NOT_SUM_RE.sub(lambda x: " " * len(x.group(0)), text)
+    return [(float(re.sub(r"[ \u00a0]", "", m.group(1)).replace(",", ".")) * (1000 if m.group(2) else 1), m.start(), m.end())
+            for m in _AMOUNT_RE.finditer(clean)]
 
 
-def fixed_part(text: str, amount: float) -> str:
-    """The part of the message with this sum, when it speaks of a fixed line; «» otherwise. «такси 450 и постоянный расход
-    облако 200»: the taxi is a spending, the cloud is not."""
-    parts = _clauses(text)
-    mine = [c for c in parts if any(abs(v - float(amount or 0)) < 0.005 for v in _amounts(c))]
-    if not mine and len(parts) == 1:
-        mine = parts
-    return next((c for c in mine if _is_fixed(c)), "")
+def _has_name(part: str, name: str) -> bool:
+    return any(w[:max(3, len(w) - 2)] in part.casefold() for w in re.findall(r"[a-zа-яё]{3,}", name.casefold()))
+
+
+def _owns(text: str, phrase, only: tuple, name: str) -> bool:
+    """Whether the one sum of the message is the phrase's. In another clause it is not when that clause is about something
+    else: «кофе 300, убери постоянный расход интернет»."""
+    here, there = _clause(text, phrase.start()), _clause(text, only[1])
+    if here == there:
+        return True
+    if phrase.group(0).casefold().startswith(("убери", "удали")):           # a removal brings no sum
+        return False
+    return not (_has_name(text[slice(*there)], name) and not _has_name(text[slice(*here)], name))
+
+
+def fixed_part(text: str, amount: float, name: str = "") -> str:
+    """The words about the fixed line that has this sum; «» when the sum is an ordinary one. One sum in the message is the
+    line's. Of several, each phrase owns the first sum after it (or the last before): «такси 450 плюс постоянный расход
+    облако 200» leaves the taxi a spending. Two equal sums are told apart by the name of the thing."""
+    text = text or ""
+    phrases, sums = _phrases(text), _sums(text)
+    same = [s for s in sums if abs(s[0] - float(amount or 0)) < 0.005]
+    if not phrases or not same:
+        return ""
+    if len(sums) == 1:
+        return text.strip() if any(_owns(text, p, sums[0], name) for p in phrases) else ""
+    for phrase in phrases:
+        own = next((s for s in sums if s[1] >= phrase.end()), None) or \
+            next((s for s in reversed(sums) if s[2] <= phrase.start()), None)
+        if own not in same:
+            continue
+        before = max([s[2] for s in sums if s[2] <= min(phrase.start(), own[1])], default=0)
+        start = max(before, _clause(text, min(phrase.start(), own[1]))[0])
+        part = text[start:max(phrase.end(), own[2])].strip(" ,.;+")
+        if len(same) > 1 and re.search(r"[a-zа-яё]{3,}", name, re.IGNORECASE) and not _has_name(part, name):
+            continue
+        return part
+    return ""
 
 
 def slug_for(kind: str, name: str, category: str = "") -> str:
