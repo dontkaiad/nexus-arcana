@@ -68,7 +68,11 @@ test('a step is ticked in the card, the tick of the card writes the rest', async
   await page.locator('.module-card').getByRole('button', { name: 'Душ с головой' }).last().click()
   await expect.poll(() => sent(api, '/act').length).toBe(1)
   expect(sent(api, '/act')[0]).toMatchObject({ item_id: 'routine-4', step_id: '1', action: 'done', day: DAY })
-  if (phone()) { await page.reload(); await expect(page.locator('.plan.byhour .grid')).toBeVisible() }      // the sheet covers the day
+  if (phone()) {                               // the sheet covers the day; the steps kept from before the tick are drawn first
+    await Promise.all([page.waitForResponse('**/api/today/modules'), page.reload()])
+    await page.waitForTimeout(300)
+    await expect(page.locator('.plan.byhour .grid')).toBeVisible()
+  }
   await block(page, 'Уход: вечер').locator('.ck').click({ force: true })
   await expect.poll(() => sent(api, '/act').length).toBe(3)
   expect(sent(api, '/act').slice(1).map((b) => `${b.item_id}|${b.step_id}`).sort()).toEqual(['routine-10|1', 'routine-4|2'])     // «если сухо» is not owed

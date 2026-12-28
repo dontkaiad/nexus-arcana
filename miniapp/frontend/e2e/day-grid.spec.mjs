@@ -116,6 +116,7 @@ test('a repeating thing moves this one time', async ({ page }) => {
   const from = await middle(block(page, 'Созвон по проекту'))
   await drag(page, from, { x: from.x, y: from.y - 2 * await hour(page) })
   await expect.poll(() => edits(api, '3')).toEqual([{ date: '2026-12-23', deadline_time: '17:00', once: true }])
+  await page.waitForTimeout(300)               // the press that ends a drag opens nothing
   await block(page, 'Созвон по проекту').locator('.grow').click()
   await expect(page.locator('.task-card')).toContainText('меняются на один раз')
 })
