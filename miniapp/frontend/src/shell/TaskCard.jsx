@@ -10,9 +10,10 @@ import { load } from '../data/store.js'
 import { Subtasks } from './Plan.jsx'
 import { normPrio } from '../helpers.js'
 import { catName, dayChoices, timeChoices } from './logic.js'
+import { span } from './dayGrid.js'
 
 const PRIOS = [['🔴', 'Срочно'], ['🟡', 'Важно'], ['⚪', 'Потом']]
-const LENGTHS = [[15, '15 м'], [30, '30 м'], [60, '1 ч'], [90, '1,5 ч'], [120, '2 ч'], [180, '3 ч']]
+const LENGTHS = [[15, '15 м'], [30, '30 м'], [60, '1 ч'], [90, '1,5 ч'], [120, '2 ч'], [180, '3 ч'], [240, '4 ч'], [360, '6 ч'], [480, '8 ч']]
 const RINGS = [[0, 'Вовремя'], [15, 'За 15 минут'], [60, 'За час'], [null, 'Не напоминать']]
 
 // `onClear` — a press on the chosen tile takes the choice back
@@ -213,7 +214,7 @@ export function TaskCard({ type, payload, item, today, planTimes, dayPath, onClo
         ? <p><small>Повторяется, час меняется в «Ещё»</small></p>
         : <Row label="Время" options={timeChoices(planTimes, task.time).map((t) => [t, t])} value={task.time} onPick={(time) => save({ time })} onClear={() => task.date && !task.repeat && save({ time: '' })} />}
       {!isWork && task.repeat && <p><small>Повторяется. День и время здесь меняются на один раз, вся серия двигается в «Ещё»</small></p>}
-      <Row label="Сколько займёт" options={LENGTHS.some(([m]) => m === task.dur) || !task.dur ? LENGTHS : [[task.dur, `${task.dur} м`], ...LENGTHS]} value={task.dur}
+      <Row label="Сколько займёт" options={LENGTHS.some(([m]) => m === task.dur) || !task.dur ? LENGTHS : [[task.dur, span(task.dur)], ...LENGTHS]} value={task.dur}
         onPick={(dur) => save({ dur })} onClear={() => save({ dur: 0 })} />
       {categories.length > 0 && <Row label="Раздел" options={categories} value={task.cat} onPick={(cat) => save({ cat })} />}
       <Row label="Приоритет" options={PRIOS} value={task.prio} onPick={(prio) => save({ prio })} />

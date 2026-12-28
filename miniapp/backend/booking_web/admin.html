@@ -984,7 +984,7 @@ async function cancelMine(token){
 function askHours(){return new Promise(res=>{
   const el=$("#detail"),bak=el.innerHTML;
   el.innerHTML=`<h3 class="bookh" style="margin-top:0">На сколько часов тебя занять?</h3>
-    <div class="slotwrap">${[1,2,3,4].map(h=>`<button data-h="${h}">${h} ч</button>`).join("")}
+    <div class="slotwrap">${[1,2,3,4,5,6,8,10,12].map(h=>`<button data-h="${h}">${h} ч</button>`).join("")}
     <button data-h="0">отмена</button></div>`;
   el.querySelectorAll("button").forEach(b=>b.onclick=()=>{el.innerHTML=bak;res(+b.dataset.h||null);});
 });}

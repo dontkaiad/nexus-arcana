@@ -1051,3 +1051,15 @@ async def test_help_mentions_reply_to_booking_for_every_role():
         m = _msg()
         await cmd_help(m, role=role)
         assert "Ответь на бронь — допишу цель" in m.answer.call_args[0][0]
+
+
+@pytest.mark.parametrize("role, longest", [("friend", 4), ("admin", 12)])
+async def test_only_the_owner_is_offered_a_meeting_longer_than_four_hours(role, longest):
+    from unittest.mock import AsyncMock, MagicMock
+
+    from zarya import handlers
+    call = MagicMock(data="z:slot:friends:1893456000", answer=AsyncMock())
+    call.message.edit_text = AsyncMock()
+    await handlers.on_slot(call, role=role)
+    rows = call.message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
+    assert [b.text for row in rows for b in row][-1] == f"{longest} ч"

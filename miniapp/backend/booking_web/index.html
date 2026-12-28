@@ -418,7 +418,9 @@ function choosing() {
   if (times.length) {
     out += `<div class="choose"><div class="row" role="group" aria-label="Время">${times.map((s) => chip("slot:" + s.start, clock(s.start), st.slot === s.start)).join("")}</div>`;
     if (st.slot && meet && !st.moving) {
-      const fits = [1, 2, 3, 4].filter((h) => h === 1 || covers(st.slot, h));
+      // the owner books any time (routes/booking.py), so a long meeting of hers need not fit into the open hours
+      const owner = st.me.role === "admin";
+      const fits = (owner ? [1, 2, 3, 4, 5, 6, 8, 10, 12] : [1, 2, 3, 4]).filter((h) => h === 1 || owner || covers(st.slot, h));
       out += `<div class="row" role="group" aria-label="На сколько часов">${fits.map((h) => chip("hours:" + h, h + " ч", st.hours === h)).join("")}</div>`;
     }
     if (st.slot && !meet && !st.moving && st.types.length > 1) out += `<div class="row" role="group" aria-label="Что за практика">${st.types.map((t) => chip("practice:" + t.title, t.title, st.practice === t.title, "round")).join("")}</div>`;

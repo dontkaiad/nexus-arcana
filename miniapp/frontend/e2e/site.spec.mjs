@@ -308,6 +308,18 @@ test('the owner sees what a guest sees and one link to her module', async ({ pag
   await expect(page.getByRole('link', { name: 'Заря в Nexus' })).toHaveCount(0)
 })
 
+test('only the owner is offered a meeting longer than four hours', async ({ page }) => {
+  for (const [role, tg, long] of [['admin', 111, 1], ['friend', 555001, 0]]) {
+    await open(page, { role, tg })
+    await january(page)
+    await dayOf(page, 9).click()
+    await button(page, '15:00').click()
+    await expect(button(page, '1 ч')).toBeVisible()
+    await expect(button(page, '8 ч')).toHaveCount(long)
+    await page.unrouteAll({ behavior: 'ignoreErrors' })
+  }
+})
+
 test('nobody but the owner is shown the link to her module', async ({ page }) => {
   for (const [role, tg] of [['guest', null], ['guest', 555002], ['friend', 555001]]) {
     await open(page, { role, tg })

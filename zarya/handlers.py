@@ -51,6 +51,7 @@ _ZARYA_USERNAME = "heylark_booking_bot"
 _SLOT_DAYS = 21
 _MAX_SLOT_BUTTONS = 8
 _FRIEND_HOURS = (1, 2, 3, 4)
+_OWNER_HOURS = (*_FRIEND_HOURS, 5, 6, 8, 10, 12)          # 12: the most a booking may last
 
 _QUICK_DEFAULT_HOURS = 4.0
 
@@ -746,8 +747,9 @@ async def on_slot(call: CallbackQuery, role: str = "guest") -> None:
         await call.answer("Для этого нужен доступ друга — напиши Кай 🙂", show_alert=True)
         return
     if ctx == "friends":
-        rows = [[InlineKeyboardButton(text=f"{h} ч", callback_data=f"z:book:{ctx}:{ep}:{h}")]
-                for h in _FRIEND_HOURS]
+        buttons = [InlineKeyboardButton(text=f"{h} ч", callback_data=f"z:book:{ctx}:{ep}:{h}")
+                   for h in (_OWNER_HOURS if role == "admin" else _FRIEND_HOURS)]
+        rows = [buttons[i:i + 3] for i in range(0, len(buttons), 3)]
         await call.message.edit_text(
             f"Отлично! На сколько часов тебя занять? ({slot_label(from_epoch(ep))})",
             reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
