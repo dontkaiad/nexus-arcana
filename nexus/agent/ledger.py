@@ -7,6 +7,7 @@ import re
 from typing import Any, Dict, List
 
 from core import finance_ledger as books
+from core.finance_ledger import name_key as _key
 from core.repos import row_snapshot
 from core.ru_morph import normalize_phrase
 from nexus.agent.act import Stays
@@ -31,10 +32,6 @@ def _stem(name: str) -> str:
     return " ".join(re.sub(r"[аеиоуыэюяйь]+$", "", w) or w for w in words)
 
 
-def _key(name: str) -> str:
-    return " ".join(re.findall(r"[a-zа-я0-9]+", str(name).casefold().replace("ё", "е")))
-
-
 def _matches(said: str, names: List[str], action: str) -> List[str]:
     """The exact name first. A new debt or goal takes over a row only by the exact name; a payment also by its cases."""
     exact = [n for n in names if _key(n) == _key(said)]
@@ -44,17 +41,24 @@ def _matches(said: str, names: List[str], action: str) -> List[str]:
     return exact or [n for n in names if words and all(w in _stem(n).split() for w in words)]
 
 
+# words that may follow a name without making it another name
+_AFTER_NAME = {"долг", "долга", "долгу", "долгов", "за", "по", "из", "еще", "сегодня", "вчера", "руб", "рублей", "р", "и", "а"}
+
+
 async def _sure(ctx, said: str, names: List[str]) -> str:
     """The row this very payment names without a doubt: she said `said` herself, and it is the name as written or a known
     alias of the person. Another name standing elsewhere in the message never counts."""
     words = f" {_key(ctx.text + ' ' + ctx.heard)} "
     if f" {_key(said)} " not in words:
         return ""
-    surname = re.search(rf"(?i:{re.escape(said)})\s+[А-ЯЁ][а-яё]+", ctx.text)      # «Мария Петрова» is not «Мария»
+    for text in (ctx.text, ctx.heard):                 # «мария петрова» is not «Мария»: a word glued to the name asks
+        follow = re.search(rf"(?<![а-яё]){re.escape(_key(said))}[ \u00a0]+([а-я]+)", text.casefold().replace("ё", "е"))
+        if follow and follow.group(1) not in _AFTER_NAME:
+            return ""
     exact = [n for n in names if _key(n) == _key(said)]
-    if exact and not surname:
+    if exact:
         return exact[0]
-    persons = await books.named_persons(ctx.user_id, _key(said).split(), names) if not surname else []
+    persons = await books.named_persons(ctx.user_id, said, names)
     return persons[0] if len(persons) == 1 else ""
 
 

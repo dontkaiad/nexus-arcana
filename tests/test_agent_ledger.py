@@ -148,3 +148,21 @@ async def test_a_new_debt_the_repo_would_merge_is_asked(world, monkeypatch):
     await _say(world, monkeypatch, "новый долг Борис 900", action="debt_new", name="Борис")
     await _say(world, monkeypatch, "новый долг Борисов 100", action="debt_new", name="Борисов")
     assert _rows() == [("Борис", 900.0, True)] and "Новый: Борисов" not in world.buttons()
+
+
+@pytest.mark.parametrize("card, said, name, call", [
+    ("Борис", "отдала Борисов 100", "Борисов", "debt_pay"),
+    ("Борис", "новый долг Борисов 100", "Борисов", "debt_new"),
+    ("Мария", "отдала Марии Петровой 100", "Марии Петровой", "debt_pay"),
+    ("Мария", "отдала мария петрова 100", "мария", "debt_pay"),
+])
+async def test_a_card_never_makes_a_similar_name_the_same(world, monkeypatch, card, said, name, call):
+    from core.repos import pg_people_repo
+    _sql("DELETE FROM people WHERE user_id = :u", u=U)
+    pg_people_repo.create(U, card, [])
+    try:
+        await _say(world, monkeypatch, f"новый долг {card} 900", action="debt_new", name=card)
+        await _say(world, monkeypatch, said, action=call, name=name)
+        assert _rows() == [(card, 900.0, True)]
+    finally:
+        _sql("DELETE FROM people WHERE user_id = :u", u=U)

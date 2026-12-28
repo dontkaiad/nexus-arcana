@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 
 from typing import List, Optional, Tuple
 
@@ -79,19 +80,16 @@ async def cushion_goal(user_id: str) -> Optional[float]:
     return float(had.target) if had and had.target is not None else None
 
 
-async def named_persons(user_id: str, words: List[str], names: List[str]) -> List[str]:
-    """The debt names whose person her words mention by a known name or alias of the people registry."""
+def name_key(name: str) -> str:
+    return " ".join(re.findall(r"[a-zа-я0-9]+", str(name).casefold().replace("ё", "е")))
+
+
+async def named_persons(user_id: str, said: str, names: List[str]) -> List[str]:
+    """The debt names of the one person whose card holds `said`, the whole phrase as it is written. No stems and no
+    single words: «Борисов» is not «Борис», «Марии Петровой» is not «Мария»."""
     def _find() -> List[str]:
-        said = set()
-        for word in words:
-            found = pg_people_repo.resolve(user_id, [word])
-            if len(found) == 1:
-                said.add(found[0]["id"])
-        out = []
-        for name in names:
-            found = pg_people_repo.resolve(user_id, [name]) if said else []
-            if len(found) == 1 and found[0]["id"] in said:
-                out.append(name)
-        return out
+        cards = [{name_key(c.name), *map(name_key, c.aliases)} for c in pg_people_repo.name_cards(user_id)]
+        held = [keys for keys in cards if name_key(said) in keys]
+        return [n for n in names if name_key(n) in held[0]] if len(held) == 1 else []
 
     return await asyncio.to_thread(_find)
