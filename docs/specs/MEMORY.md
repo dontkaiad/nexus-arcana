@@ -177,8 +177,8 @@ effects (replies, СДВГ tip, `message_pages` plaque). The Mini App FAB calls
      `key_name` + owner among non-archived, update; else create — key match
      is category-independent since `a730a43`/#194). Returns `(id, was_updated)`.
    - otherwise → `_repo.add` (always INSERT a new row).
-6. Side-effect: for category `🦋 СДВГ` and a new record — `_get_adhd_tip`
-   (Sonnet, `config.model_sonnet`, temperature=0.7) sends a tip.
+6. Side-effect: for category `🦋 СДВГ` and a new record — `core/advice.py:for_fact`
+   (by words, no model) sends a line of advice when it has one for just this fact.
 7. For the plain-fact reply branch (not a budget key), the confirmation
    message is registered in `message_pages` (`page_type="memory"`,
    `bot=scope`) so a reply on it can later correct the record (see Reply
@@ -505,7 +505,6 @@ name-matcher) → `search`.
   save) and `core/memory_rag.py:rerank_memory_candidates` (relevance filter
   over the semantic-search candidates, ADR-0021).
 - Sonnet `claude-sonnet-4-6` (`config.model_sonnet`) —
-  `core/memory.py:_get_adhd_tip` (tip when saving an ADHD fact) and
   `miniapp/backend/routes/memory.py:_generate_adhd_profile` (ADHD profile).
 - Voyage `voyage-4-lite` — embedding of facts on write and of the query on
   semantic search (`core/memory_rag.py`, client shared with `core/rag.py`).
@@ -914,7 +913,7 @@ are kept in step with them. Two tools watch this, read only, no model:
   (`add`/`upsert`/`update_fields` + `_spawn_index`/`_index_embedding_safe`)
 - `core/repos/memory_repo.py` — seam repository, singleton `_repo`
 - `core/memory.py` — save/search/deactivate/delete/recall/context,
-  `_parse_fact` (Haiku), `_get_adhd_tip` (Sonnet), `CATEGORIES`,
+  `_parse_fact` (Haiku), `CATEGORIES`,
   `_semantic_search_memory`, `get_figurant_facts` / `figurant_prompt_block` /
   `get_figurant_dictionary` (#85), `extract_context_keywords`
 - `arcana/handlers/sessions.py` — `handle_add_session` / `_handle_multi_session`
