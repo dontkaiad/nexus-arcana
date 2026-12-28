@@ -1,8 +1,9 @@
-// The Atelier inside Nexus: what to wear, the care of the day, what asks for attention. The things themselves are looked at
-// in the Atelier, one button away. Every record lives there: this screen reads it and passes the taps on. The look of the day
+// The Atelier inside Nexus: what to wear and the care of the day, and over them, only when there is one, what is in repair.
+// What runs out stands among the purchases. The things themselves are looked at in the Atelier, one button away, beside the title. Every record lives there: this screen reads it and passes the taps on. The look of the day
 // is chosen there too, so both screens show the same one. When the Atelier is silent the last answer is shown with its time,
 // and there is nothing to press in it.
 import { useState } from 'react'
+import { createPortal } from 'react-dom'
 import { apiPost } from '../api'
 import { notify } from '../data/notice.js'
 import { load, patch, useData, useKeptFresh } from '../data/store.js'
@@ -13,7 +14,7 @@ import Garment from './Garment.jsx'
 import './atelier.css'
 
 const PATH = '/api/shell/atelier'
-const ACTS = { bought: 'Купила', back: 'Забрала' }
+const inRepair = (data) => (data?.attention || []).filter((r) => r.act === 'back')      // what is to buy is in the purchases
 const degrees = (t) => `${t > 0 ? '+' : t < 0 ? '−' : ''}${Math.abs(t)}°`
 function Line({ line, busy, act, still }) {
   const thing = line.thing || { name: line.text || 'вещь из образа' }
@@ -64,17 +65,16 @@ function Look({ look, busy, act, url, still }) {
   )
 }
 
-function Attention({ rows, busy, act, still }) {
+function Repair({ rows, busy, act, still }) {
   return (
-    <section className="glass card at-need" aria-label="Просит внимания">
-      <div className="top"><h2>Просит внимания</h2></div>
+    <section className="glass card at-repair" aria-label="В починке">
+      <small>В починке</small>
       {rows.map((r) => (
-        <div key={r.id} className="dr">
-          <Garment item={r} />
-          <span className="grow"><b>{r.name}</b><small>{r.why}</small></span>
-          {!still && <button type="button" className="chip" disabled={busy} aria-label={`${ACTS[r.act]}: ${r.name}`}
-            onClick={() => act({ action: r.act, item_id: r.id })}>{ACTS[r.act]}</button>}
-        </div>
+        <span key={r.id} className="at-away">
+          <Garment item={r} /><b>{r.name}</b>
+          {!still && <button type="button" className="chip" disabled={busy} aria-label={`Забрала: ${r.name}`}
+            onClick={() => act({ action: 'back', item_id: r.id })}>Забрала</button>}
+        </span>
       ))}
     </section>
   )
@@ -82,22 +82,22 @@ function Attention({ rows, busy, act, still }) {
 
 function Silent({ data }) {
   const at = data?.generated_at && readAt(data.generated_at)
-  const need = data?.attention?.length > 0
+  const away = inRepair(data).length > 0
   const said = !at ? 'Вещи на месте, просто их пока не видно.'
-    : data.look ? `Образ${need ? ' и «Просит внимания»' : ''} на ${at}, поменять пока нельзя.`
-      : `Образа на сегодня пока нет${need ? `, «Просит внимания» на ${at}` : ''}.`
+    : data.look ? `Образ${away ? ' и «В починке»' : ''} на ${at}, поменять пока нельзя.`
+      : `Образа на сегодня пока нет${away ? `, «В починке» на ${at}` : ''}.`
   return (
     <section className="glass card" role="status">
       <p>Ателье сейчас не отвечает. {said}</p>
       <div className="btns">
         <button type="button" className="btn" onClick={() => load(PATH)}>Попробовать ещё раз</button>
-        {data?.url && <a className="btn go" href={data.url}>Открыть ателье</a>}
       </div>
     </section>
   )
 }
 
-export default function Atelier() {
+// `titleSlot`: the place beside the title of the section, the way to the Atelier stands there and takes no row of its own
+export default function Atelier({ titleSlot, wide }) {
   const { data, error } = useData(PATH)
   useKeptFresh(PATH, 5 * 60 * 1000)
   const [busy, setBusy] = useState(false)
@@ -113,15 +113,15 @@ export default function Atelier() {
   }
   if (!data && !error) return <Skeleton />
   const still = !data?.available
+  const away = inRepair(data)
   return (
     <div className="at">
-      {still ? <Silent data={data} /> : <a className="btn go at-open" href={data.url}>Открыть ателье</a>}
+      {data?.url && titleSlot && createPortal(<a className="chip at-open" href={data.url} aria-label="Открыть ателье">{wide ? 'Открыть ателье' : 'Открыть'}</a>, titleSlot)}
+      {still && <Silent data={data} />}
+      {away.length > 0 && <Repair rows={away} busy={busy} act={act} still={still} />}
       <div className="at-two">
         {data?.look && <Look look={data.look} busy={busy} act={act} url={data.url} still={still} />}
-        <div className="at-side">
-          <ModuleSteps />
-          {data?.attention?.length > 0 && <Attention rows={data.attention} busy={busy} act={act} still={still} />}
-        </div>
+        <div className="at-side"><ModuleSteps /></div>
       </div>
     </div>
   )

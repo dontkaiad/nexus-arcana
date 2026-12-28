@@ -60,7 +60,8 @@ test('the section holds what is needed today and a way to the rest', async ({ pa
   await expect(look).toContainText('Карго хаки')
   await expect(look).toContainText('+4°, пасмурно')
   await expect(page.getByRole('region', { name: 'Уход' })).toBeVisible()
-  await expect(page.getByRole('region', { name: 'Просит внимания' })).toContainText('Тестовый шампунь')
+  await expect(page.getByRole('region', { name: 'В починке' })).toContainText('Кеды белые')
+  await expect(page.getByText('Тестовый шампунь')).toHaveCount(0)                  // what runs out is in the purchases
   await expect(page.getByRole('link', { name: 'Открыть ателье' })).toHaveAttribute('href', 'https://atelier.example/')
   await expect(page.getByRole('region', { name: 'Гардероб' })).toHaveCount(0)
   await shot(page, 'at')
@@ -80,19 +81,35 @@ test('a tap goes to the Atelier and its answer is what stands on the screen', as
   state.answer = { ...state.answer, look: { ...state.answer.look, worn: true } }
   await look.getByRole('button', { name: 'Надела' }).click()
   await expect(look.getByRole('button', { name: 'Записала' })).toBeDisabled()
-  state.answer = { ...state.answer, attention: [] }
-  await page.getByRole('button', { name: 'Купила: Тестовый шампунь' }).click()
-  await expect(page.getByRole('region', { name: 'Просит внимания' })).toHaveCount(0)
-  expect(state.sent).toEqual([{ action: 'swap', key: '0' }, { action: 'wear', look_id: 7, shown: [9, 2, 3, 4, 5, 6, 7, 8] }, { action: 'bought', item_id: 16 }])
+  state.answer = { ...state.answer, attention: CARD.attention.slice(0, 1) }
+  await page.getByRole('button', { name: 'Забрала: Кеды белые' }).click()
+  await expect(page.getByRole('region', { name: 'В починке' })).toHaveCount(0)
+  expect(state.sent).toEqual([{ action: 'swap', key: '0' }, { action: 'wear', look_id: 7, shown: [9, 2, 3, 4, 5, 6, 7, 8] }, { action: 'back', item_id: 14 }])
+})
+
+test('the way to the Atelier stands by the title and moves nothing; all of the section begins on the first screen', async ({ page }) => {
+  await open(page)
+  const box = (l) => l.boundingBox()
+  const link = await box(page.getByRole('link', { name: 'Открыть ателье' }))
+  const wide = page.viewportSize().width >= 1100
+  const title = await box(wide ? page.locator('.section-card > .top h2') : page.locator('.app-header h1'))
+  expect(Math.abs(link.y + link.height / 2 - title.y - title.height / 2)).toBeLessThan(12)
+  expect(link.x + link.width).toBeLessThanOrEqual(page.viewportSize().width)
+  if (!wide) return
+  const [top, away, look, care] = await Promise.all([page.locator('.section-card > .top'), ...['В починке', 'Что надеть', 'Уход'].map((name) => page.getByRole('region', { name }))].map(box))
+  expect(away.y - top.y - top.height).toBeLessThan(20)
+  expect(away.height).toBeLessThan(64)
+  expect(look.y).toBeCloseTo(care.y, 0)
+  expect(look.y).toBeLessThan(460)
 })
 
 test('a silent Atelier: the last look with its time, and nothing to press in it', async ({ page }) => {
   const state = await open(page, { ...CARD, available: false }, SILENT_CARE)
   const look = page.getByRole('region', { name: 'Что надеть' })
-  await expect(page.getByRole('status').filter({ hasText: 'не отвечает' })).toContainText('Образ и «Просит внимания» на 14:20')
+  await expect(page.getByRole('status').filter({ hasText: 'не отвечает' })).toContainText('Образ и «В починке» на 14:20')
   await expect(look).toContainText('Карго хаки')
   await expect(look.getByRole('button')).toHaveCount(0)
-  await expect(page.getByRole('region', { name: 'Просит внимания' }).getByRole('button')).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'В починке' }).getByRole('button')).toHaveCount(0)
   await expect(page.getByRole('region', { name: 'Уход' })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Открыть ателье' })).toBeVisible()
   await shot(page, 'at-silent')
@@ -104,7 +121,7 @@ test('a silent Atelier: the last look with its time, and nothing to press in it'
 test('a silent Atelier: yesterday is not shown as today, and nothing read is not an empty wardrobe', async ({ page }) => {
   const state = await open(page, { ...CARD, available: false, look: null, generated_at: '2026-12-25T11:20:00+00:00' })
   const said = page.getByRole('status').filter({ hasText: 'не отвечает' })
-  await expect(said).toContainText('Образа на сегодня пока нет, «Просит внимания» на 25 декабря, 14:20')
+  await expect(said).toContainText('Образа на сегодня пока нет, «В починке» на 25 декабря, 14:20')
   await expect(page.getByRole('region', { name: 'Что надеть' })).toHaveCount(0)
   state.card = { available: false, generated_at: null, url: CARD.url, look: null, attention: [] }
   await page.getByRole('button', { name: 'Попробовать ещё раз' }).click()

@@ -12,8 +12,17 @@
 .at-pic.drawn.dark .line { stroke: color-mix(in srgb, var(--c) 55%, #fff); }
 .at-pic.drawn .cord { stroke: color-mix(in srgb, var(--c) 82%, #2a1720); stroke-width: 2.6; }
 .night .at-pic.drawn.dark .cord { stroke: color-mix(in srgb, var(--c) 60%, #fff); }
-.app-shell .at-open { flex: none; }
-@media (min-width: 1100px) { .app-shell .at-open { justify-self: end; min-width: 240px; } }
+/* the way to the Atelier, beside the title: on the phone over the sky, on the computer in the row of the cross */
+.app-shell .title-slot .at-open { display: inline-flex; align-items: center; white-space: nowrap; font: 600 15px/1 var(--f-body); letter-spacing: 0; text-decoration: none; color: var(--acc); }
+@media (max-width: 1099px) { .app-shell .title-slot .at-open { background: rgba(var(--g), .82); } }
+@media (min-width: 1100px) { .app-shell .title-slot .at-open { min-height: 36px; margin-left: 14px; } }
+.at > * { grid-column: 1 / -1; }
+/* in repair: one low line, a thing after a thing */
+.app-shell .at .at-repair { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; padding: 8px 18px; }
+.at-away { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.at-away b { font-weight: 600; font-size: 16px; line-height: 1.25; overflow-wrap: anywhere; }
+.at-away .at-pic { width: 36px; height: 36px; flex: none; border-radius: 10px; }
+.at-away .drawn { padding: 5px; }
 .app-shell .at-worn { margin-top: 14px; font-weight: 600; }
 .at-cell { min-width: 0; }
 .app-shell .at .at-cell { display: grid; gap: 7px; align-content: start; }
@@ -22,9 +31,6 @@
 .at-cell .at-pic { transition: transform .2s; }
 .at-cell:hover .at-pic { transform: translateY(-3px); }
 .at-board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
-.at-need .dr .at-pic { width: 52px; height: 52px; flex: none; border-radius: 13px; }
-.at-need .dr .drawn { padding: 7px; }
-.at-need .dr + .dr { border-top: 1px solid var(--line); }
 .app-shell .at-title { margin: 14px 0 0; font-size: 19px; }
 .at-look > p { margin-top: 8px; }
 .at-board .at-cell { position: relative; text-align: left; }
