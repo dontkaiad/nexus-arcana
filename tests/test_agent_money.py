@@ -25,6 +25,9 @@ def _spent(what="такси", category="🚕 Транспорт"):
     ("такси 450", [450]), ("такси 450р", [450]), ("зарплата 80к", [80000]), ("5 тыс на ремонт", [5000]),
     ("коту корм 1 500 руб", [1500]), ("такси в 14:30 за 300", [300]), ("к врачу в 9, такси 600", [600]),
     ("2 пачки чая 350", [350]), ("такси 300 и кофе 200", [300, 200]), ("купила молоко", []),
+    ("такси 450 минералка 90", [450, 90]), ("кофе 200 днём и такси 450", [200, 450]), ("уплатила 300", [300]),
+    ("пришла зарплата за 15 число", []), ("получила зарплату 25 декабря", []), ("интернет за декабрь 2026", []),
+    ("молоко 2 л 180", [180]),
 ])
 def test_the_sum_is_read_by_code(said, found):
     assert money.sums(said) == found
@@ -70,3 +73,35 @@ def test_the_rest_of_money_stays_with_the_old_way(monkeypatch, words):
 def test_switched_off_money_stays_with_the_old_way(monkeypatch):
     monkeypatch.setenv("AGENT_KINDS", ",".join(k for k in live.KINDS if k != "money"))
     assert live.old_by_code("такси 450")
+
+
+async def test_each_button_keeps_the_name_of_its_own_sum(world, monkeypatch):
+    Model(monkeypatch, [_spent(), use("money", "t2", type="expense", what="кофе", category="🍱 Кафе/Доставка")])
+    await world.say("такси 300 и кофе 200")
+    await world.press(world.buttons()["кофе 200"])
+    assert [(float(a), d) for a, d in _sql(ROWS, u=U)] == [(200.0, "кофе")]
+
+
+async def test_a_second_question_is_said_and_not_dropped(world, monkeypatch):
+    Model(monkeypatch, [use("ask", question="Во сколько стрижка?", options=["в 10", "в 12"]), use("money", "t2", type="expense", what="такси")])
+    await world.say("такси 300 и кофе 200, и стрижка")
+    assert "уточни отдельно" in world.texts()[-1] and not _sql(ROWS, u=U)
+
+
+@pytest.mark.parametrize("words", ["получила 5000 за приворот", "заказчица заплатила 4000"])
+def test_income_of_the_practice_stays_with_the_old_way(monkeypatch, words):
+    monkeypatch.setenv("AGENT_KINDS", ",".join(live.KINDS))
+    assert live.old_by_code(words)
+
+
+async def test_money_is_dated_by_the_day_it_was_said(monkeypatch):
+    from datetime import datetime, timezone
+    from unittest.mock import AsyncMock
+    from nexus.agent import act
+
+    monkeypatch.setattr(money, "_history", AsyncMock(return_value=""))
+    ran = AsyncMock()
+    monkeypatch.setattr(money, "run", ran)
+    ctx = act.Ctx(U, 1, 1, 1, "такси 450", [], 3, spoken_at=datetime(2026, 3, 10, 9, tzinfo=timezone.utc))
+    await money.apply(ctx, None, [{"type": "expense", "what": "такси"}])
+    assert ran.await_args.args[2]["date"] == "2026-03-10"

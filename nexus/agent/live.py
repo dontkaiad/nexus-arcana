@@ -229,7 +229,8 @@ def _sensitive(thought) -> bool:
 
 async def _context(msg, user_id: str, thought) -> act.Ctx:
     return act.Ctx(user_id, thought.chat_id, msg.from_user.id, thought.id, thought.text, thought.links or [],
-                   await get_user_tz(thought.chat_id), claude_only=_sensitive(thought))
+                   await get_user_tz(thought.chat_id), claude_only=_sensitive(thought),
+                   spoken_at=thought.parts[0].sent_at if thought.parts else None)
 
 
 def _bare_link(thought) -> bool:
@@ -333,7 +334,11 @@ async def _finish(msg, user_id: str, thought, ctx: act.Ctx, result: Dict[str, An
     for a in actions:
         args = a.get("input") or {}
         if a["tool"] == "ask":
-            question = (str(args.get("question") or "Куда это?"), [str(o) for o in args.get("options") or []][:4])
+            asked = str(args.get("question") or "Куда это?")
+            if question:                       # one question under a reply: the second is said, never dropped
+                lines.append(escape(f"Отдельно уточни: {asked}"))
+            else:
+                question = (asked, [str(o) for o in args.get("options") or []][:4])
         elif a["tool"] in CHANGE_TOOLS:
             got = await _changed(ctx, lines, changes.apply(ctx, changes.of_call(a["tool"], args)))
             if got.question and not question:
@@ -345,8 +350,11 @@ async def _finish(msg, user_id: str, thought, ctx: act.Ctx, result: Dict[str, An
             if paid:
                 continue                  # one record of money per thought: two sums are asked about by the first
             paid = True
-            got = await _changed(ctx, lines, money.apply(ctx, msg, args))
-            if got.question and not question:
+            calls = [x.get("input") or {} for x in actions if x["tool"] == "money"]
+            got = await _changed(ctx, lines, money.apply(ctx, msg, calls))
+            if got.question and question:
+                lines.append(escape(f"Не записал, уточни отдельно: {got.question}"))
+            elif got.question:
                 question = (got.question, list(got.choices))
                 result = {**result, "pending": got.choices}
         elif a["tool"] == "answer":
