@@ -86,6 +86,7 @@ async def test_search_index_and_counts_read_the_owner_only(owner, client):
 
     assert {(i["section"], i["title"]) for i in items} == {("mem", "Тучка любит коробки"), ("shop", "Корм")}
     assert counts["mem"] == 1 and counts["shop"] == 1 and counts["ppl"] == 0
+    assert counts["inv"] == 0 and counts["notes"] == 0 and counts["tasks"] == 0
 
 
 def test_zarya_is_counted_on_her_side_and_who_waits_on_both(owner, client, monkeypatch):

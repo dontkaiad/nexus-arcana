@@ -54,3 +54,16 @@ test('a silent module keeps the last steps and the tick waits', async ({ page })
   await expect(card(page).getByRole('button', { name: 'Вечер · 2 из 3' })).toBeVisible()
   await expect(page.getByRole('button', { name: /Не отправлено|1/ }).first()).toBeVisible()
 })
+
+test('the menu says what of the care still hangs, and a tick takes one off', async ({ page }) => {
+  await open(page)
+  const wide = page.viewportSize().width >= 1100
+  if (!wide) { await page.goBack() }
+  const place = page.locator(wide ? '.rail button' : '.tile', { hasText: 'Ателье' })
+  await expect(place).toContainText('вечер 2, график 1')
+  if (!wide) return
+  await expect(place.locator('small')).toHaveText('3')
+  await card(page).getByRole('button', { name: 'Крем', exact: true }).first().click()
+  await expect(place).toContainText('вечер 1, график 1')
+  await expect(place.locator('small')).toHaveText('2')
+})

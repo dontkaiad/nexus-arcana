@@ -50,3 +50,17 @@ test('a press on the sun hands the day over to Arcana', async ({ page }) => {
   await expect(page.locator('.app-header h1')).toContainText('Arcana')
   expect(api.errors).toEqual([])
 })
+
+test('«back» of the browser changes the side at once, and the right one of the two stands there', async ({ page }) => {
+  await open(page)
+  const seen = (n) => page.locator('.twins canvas').nth(n).evaluate((el) => +getComputedStyle(el).opacity)
+  await expect.poll(() => seen(0), { timeout: 30_000 }).toBeGreaterThan(.5)
+  await page.locator('.sky-orb').click({ force: true })
+  await expect(page).toHaveURL(/\/arcana$/, { timeout: 30_000 })
+  await expect.poll(async () => [await seen(0) < .1, await seen(1) > .5], { timeout: 30_000 }).toEqual([true, true])
+  await page.goBack()
+  await expect(page).toHaveURL(/\/nexus$/)
+  await expect.poll(async () => [await seen(0) > .5, await seen(1) < .1], { timeout: 30_000 }).toEqual([true, true])
+  await page.goForward()
+  await expect.poll(async () => [await seen(0) < .1, await seen(1) > .5], { timeout: 30_000 }).toEqual([true, true])
+})

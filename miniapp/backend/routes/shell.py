@@ -379,6 +379,7 @@ async def get_sections(mode: str = Query("nexus", pattern="^(nexus|arcana)$"), t
             put("rit", _rituals.list_all(user_id=user_id), future),
             put("gri", _grimoire.list_all(user_id), len),
             put("anote", _works.list_all(user_id), lambda rows: sum(1 for w in rows if w.status not in _CLOSED_WORK)),
+            put("ainv", _inventory.get_list(user_id=user_id, page_size=1000), lambda rows: sum(1 for i in rows if i.status not in ("done", "archived"))),
         )
         return {"counts": counts}
 
@@ -388,6 +389,10 @@ async def get_sections(mode: str = Query("nexus", pattern="^(nexus|arcana)$"), t
             lambda rows: sum(1 for p in rows if p.get("status") != "rejected" and not p.get("is_self"))),
         put("shop", _lists.get_summary_items(user_id, list_type="🛒 Покупки"),
             lambda rows: sum(1 for i in rows if i.status not in ("done", "archived"))),
+        put("inv", _lists.get_summary_items(user_id, list_type="📦 Инвентарь"),
+            lambda rows: sum(1 for i in rows if i.status not in ("done", "archived"))),
+        put("notes", _notes.list_recent(user_id=user_id, limit=1000), len),
+        put("tasks", _tasks.list_all(user_id), lambda rows: sum(1 for t in rows if not t.archived and t.status not in ("Done", "Complete", "Archived"))),
         put("cats", _nexus_plan(user_id, today, tz), lambda d: sum(1 for p in d["plan"] if p["section"] == "Коты" and not p["done"])),
         put("za", ahead, meetings),
     )
