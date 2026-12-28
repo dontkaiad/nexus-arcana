@@ -57,16 +57,27 @@ def sums(text: str) -> List[float]:
     return [value for value, _place in found(text)]
 
 
-def _nearest(calls: List[dict], text: str, place: int) -> dict:
-    """The call whose words stand closest to the sum: two things in one message keep their own names."""
+def _call_of(calls: List[dict], text: str, amounts: List[tuple], at: int) -> dict:
+    """The call whose words stand before this sum and after the one before it; only when none does, the words after it
+    up to the next sum: «такси до дома 450 кофе 200» keeps both names."""
     low = text.casefold()
+    place = amounts[at][1]
+    start = amounts[at - 1][1] if at else 0
+    end = amounts[at + 1][1] if at + 1 < len(amounts) else len(low)
 
-    def far(call: dict) -> int:
+    def last_in(call: dict, lo: int, hi: int) -> int:
         words = re.findall(r"[a-zа-яё]{3,}", str(call.get("what") or "").casefold())
-        places = [low.find(w[:max(3, len(w) - 2)]) for w in words]
-        return min((abs(place - p) for p in places if p >= 0), default=len(low))
+        return max((low.rfind(w[:max(3, len(w) - 2)], lo, hi) for w in words), default=-1)
 
-    return min(calls, key=far)
+    # «300 такси, 200 кофе»: nothing is named before the first sum, so the names follow their sums
+    named_first = any(last_in(c, 0, amounts[0][1]) >= 0 for c in calls)
+    sides = ((start, place), (place, end)) if named_first else ((place, end), (start, place))
+    for lo, hi in sides:
+        hits = [(last_in(c, lo, hi), n) for n, c in enumerate(calls)]
+        best, n = max(hits, key=lambda x: (x[0], -x[1]))
+        if best >= 0:
+            return calls[n]
+    return calls[min(at, len(calls) - 1)]
 
 
 def shown(value: float) -> str:
@@ -97,12 +108,12 @@ async def apply(ctx, msg, calls: List[dict]) -> Outcome:
     amounts = found(text)
     if len(amounts) > 1:
         choices = {}
-        for value, place in amounts[:3]:
-            todo = await _todo(ctx, _nearest(calls, text, place), said)
+        for at, (value, _place) in enumerate(amounts[:3]):
+            todo = await _todo(ctx, _call_of(calls, text, amounts, at), said)
             label = f"{todo['title'][:20]} {shown(value)}" if len(calls) > 1 else f"Только {shown(value)}"
             choices[label] = {**todo, "amount": value}
         return Outcome(question="Тут не одна сумма. Какую записать? Остальное пришли отдельно.", choices={**choices, NO: None})
-    todo = await _todo(ctx, calls[0], said)
+    todo = await _todo(ctx, _call_of(calls, text, amounts, 0) if amounts else calls[0], said)
     if not amounts:
         return Outcome(question=f"Сколько за «{todo['title']}»? Ответь числом.", choices={NO: None})
     return await run(ctx, msg, {**todo, "amount": amounts[0][0]})

@@ -105,3 +105,15 @@ async def test_money_is_dated_by_the_day_it_was_said(monkeypatch):
     ctx = act.Ctx(U, 1, 1, 1, "такси 450", [], 3, spoken_at=datetime(2026, 3, 10, 9, tzinfo=timezone.utc))
     await money.apply(ctx, None, [{"type": "expense", "what": "такси"}])
     assert ran.await_args.args[2]["date"] == "2026-03-10"
+
+
+@pytest.mark.parametrize("said, names", [
+    ("такси 300 и кофе 200", ["такси", "кофе"]), ("такси до дома 450 кофе 200", ["такси", "кофе"]),
+    ("продукты в магазине 300 кофе 200", ["продукты", "кофе"]), ("300 такси, 200 кофе", ["такси", "кофе"]),
+    ("взяла кофе, такси 300", ["такси"]),
+])
+def test_each_sum_gets_the_name_beside_it(said, names):
+    calls = [{"what": "кофе"}, {"what": "такси"}, {"what": "продукты"}]
+    calls = [c for c in calls if c["what"] in said]
+    amounts = money.found(said)
+    assert [money._call_of(calls, said, amounts, i)["what"] for i in range(len(amounts))] == names
