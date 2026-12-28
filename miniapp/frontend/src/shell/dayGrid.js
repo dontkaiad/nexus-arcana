@@ -2,6 +2,7 @@
 import { catName } from './logic.js'
 
 export const STEP = 15                    // a drag lands on a quarter of an hour
+const NUDGE = 20                          // how far a thing may be drawn from its minute, to keep its whole width
 export const USUAL = 30                   // how long a thing without a length is drawn
 const DAY = 24 * 60
 const DAWN = 6 * 60                       // the night of Arcana goes on till six in the morning (routes/shell.py: _NIGHT_ENDS)
@@ -42,8 +43,12 @@ export function lay(items, least, night) {
   let group = [], till = -1
   const close = () => { const n = Math.max(0, ...group.map((b) => b.lane + 1)); group.forEach((b) => { b.lanes = n }); group = [] }
   for (const b of blocks) {
-    if (b.start >= till) close()
-    const busy = new Set(group.filter((x) => x.seen > b.start).map((x) => x.lane))
+    // it only touches the drawn foot of a short thing that is over by then: it goes a little lower, not to the side
+    b.shown = group.length && b.start < till ? Math.max(b.start, group[0].shown) : b.start
+    const over = group.length > 0 && group.every((x) => x.end <= b.start)
+    if (over && till > b.start && till - b.start <= NUDGE) { b.shown = till; b.seen += till - b.start }
+    if (b.shown >= till) close()
+    const busy = new Set(group.filter((x) => x.seen > b.shown).map((x) => x.lane))
     b.lane = 0
     while (busy.has(b.lane)) b.lane++
     group.push(b)
@@ -64,10 +69,13 @@ export function moveBody(item, { date, time }, today, isAhead) {
   return { date, deadline_time: time, ...(item.remind && isAhead ? { time, reminder_date: date } : {}) }
 }
 
-// a colour for each part of life (core/categories.py), so that a day is seen at a glance; the rest wear the colour of the screen
-const TONES = {
-  'Дом': '#e3a32e', 'Коты': '#f2804a', 'Ателье': '#e0609a', 'Здоровье': '#3fae6d', 'Работа': '#3a7bdc', 'Разработка': '#7a5fe0', 'Личный бренд': '#c455d4',
-  'Документы и деньги': '#8f8a3c', 'Люди': '#e6c93a', 'Дорога и доставки': '#22a6c4', 'Хобби и учёба': '#86bf3f',
-  'Расклад': '#a884ff', 'Ритуал': '#ff8657', 'Соцсети': '#4fb8f0', 'Расходники': '#e2bd55', 'Обучение': '#62cf95',
+// four parts of life, not a dozen categories: the balance of a day is seen at a glance. The category itself stays in the data.
+export const PARTS = { work: ['Работа', '#3a7bdc'], home: ['Быт', '#e3a32e'], care: ['Забота о себе', '#3fae6d'], rest: ['Отдых', '#d9609a'] }
+const PART_OF = {
+  'Работа': 'work', 'Разработка': 'work', 'Личный бренд': 'work', 'Дом': 'home', 'Коты': 'home', 'Документы и деньги': 'home', 'Дорога и доставки': 'home',
+  'Здоровье': 'care', 'Ателье': 'care', 'Хобби и учёба': 'rest', 'Люди': 'rest',
 }
-export const tone = (name) => TONES[catName(name)]
+// the practice has its own
+const PRACTICE = { 'Расклад': '#a884ff', 'Ритуал': '#ff8657', 'Соцсети': '#4fb8f0', 'Расходники': '#e2bd55', 'Обучение': '#62cf95' }
+export const partOf = (name) => PART_OF[catName(name)] || ''
+export const tone = (name) => PARTS[partOf(name)]?.[1] || PRACTICE[catName(name)]

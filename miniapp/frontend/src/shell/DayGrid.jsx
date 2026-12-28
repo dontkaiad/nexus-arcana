@@ -180,12 +180,12 @@ export function DayGrid({ title, night, items, now, wide, selected, dnd, draft, 
         {Array.from({ length: to - from + 1 }, (_, i) => from + i).map((h) => (
           <i key={h} className="hour" style={{ top: y(h * 60) }} aria-hidden="true"><span>{h % 24}:00</span></i>
         ))}
-        {lay(shown, least, night).map(({ item: x, start, end, lane, lanes }) => {
-          const high = Math.max(LOW, y(end) - y(start)) - 2
+        {lay(shown, least, night).map(({ item: x, start, shown: top, end, lane, lanes }) => {
+          const high = Math.max(LOW, y(end) - y(top)) - 2
           const held = moving?.item.id === x.id
           return (
-            <div key={x.id} className={`dr block${x.done ? ' done' : ''}${selected === x.id ? ' sel' : ''}${held ? ' held' : ''}${high < 40 ? ' low' : ''}${end <= now && !x.done ? ' past' : ''}`}
-              style={{ ...colour(x), top: y(start) + 1, height: high, left: `calc(46px + (100% - 46px) / ${lanes} * ${lane})`, width: `calc((100% - 46px) / ${lanes} - ${lane < lanes - 1 ? 4 : 0}px)` }}
+            <div key={x.id} className={`dr block${x.done ? ' done' : ''}${selected === x.id ? ' sel' : ''}${held ? ' held' : ''}${high < 40 ? ' low' : ''}${lanes > (wide ? 2 : 1) ? ' narrow' : ''}${end <= now && !x.done ? ' past' : ''}`}
+              title={`${said(start)} ${x.title}`} style={{ ...colour(x), top: y(top) + 1, height: high, left: `calc(46px + (100% - 46px) / ${lanes} * ${lane})`, width: `calc((100% - 46px) / ${lanes} - ${lane < lanes - 1 ? 4 : 0}px)` }}
               onPointerDown={(e) => !stays(x) && begin(e, 'move', x)}>
               <Check done={x.done} disabled={x.done && !!x.repeat} label={x.title} onClick={() => !dragged() && onToggle(x)} />
               <button type="button" className="grow" onClick={() => open(x)}>
@@ -212,7 +212,7 @@ export function DayGrid({ title, night, items, now, wide, selected, dnd, draft, 
 
 const FEW = 5
 
-export function Loose({ items, dnd, onTake, onOpen }) {
+export function Loose({ items, dnd, onOpen }) {
   const [all, setAll] = useState(false)
   if (!items.length) return null
   const { drag, begin, dragged } = dnd
@@ -220,9 +220,8 @@ export function Loose({ items, dnd, onTake, onOpen }) {
     <section className="glass card loose" aria-label="Без даты">
       <div className="top"><h2>Без даты</h2><small>{items.length}</small></div>
       {items.slice(0, all ? undefined : FEW).map((x) => (
-        <div key={x.id} className={`take${drag?.item?.id === x.id ? ' lifted' : ''}`} style={{ '--cat': tone(x.section) }} onPointerDown={(e) => begin(e, 'in', x)}>
-          <button type="button" className="grow" onClick={() => !dragged() && onOpen(x)}><b>{x.title}</b><small>{plain(x.section)}</small></button>
-          <button type="button" className="plus" onPointerDown={(e) => e.stopPropagation()} onClick={() => onTake(x)} aria-label={`На сегодня: ${x.title}`}><i aria-hidden="true">+</i></button>
+        <div key={x.id} className={`take${drag?.item?.id === x.id ? ' lifted' : ''}`} style={{ '--cat': tone(x.section) }} title={plain(x.section)} onPointerDown={(e) => begin(e, 'in', x)}>
+          <button type="button" className="grow" onClick={() => !dragged() && onOpen(x)}>{x.title}</button>
         </div>
       ))}
       {items.length > FEW && <button type="button" className="chip more" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Свернуть' : `Ещё ${items.length - FEW}`}</button>}

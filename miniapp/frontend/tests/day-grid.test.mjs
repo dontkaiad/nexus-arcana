@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { clock, dropAt, hours, lay, lengthTo, minutes, moveBody, moveTo, nowOn, place, said, span, tone } from '../src/shell/dayGrid.js'
+import { clock, dropAt, hours, lay, lengthTo, minutes, moveBody, moveTo, nowOn, partOf, place, said, span, tone } from '../src/shell/dayGrid.js'
 
 const at = (time, dur = 0, id = time) => ({ id, time, dur })
 
@@ -58,4 +58,13 @@ test('a part of life has its colour whatever its name was', () => {
   assert.equal(tone('🃏 Расклад'), tone('Расклад'))
   assert.equal(tone('Жильё'), tone('Дом'))
   assert.equal(tone('Дела'), undefined)
+  assert.deepEqual(['Боты', 'Коты', 'Ателье', 'Люди', 'Прочее'].map(partOf), ['work', 'home', 'care', 'rest', ''])
+})
+
+test('a thing that only touches the drawn foot of a short one keeps its width and goes a little lower', () => {
+  const rows = lay([at('15:15', 0, 'a'), at('15:15', 0, 'b'), at('15:15', 0, 'c'), at('16:00', 0, 'd'), at('16:00', 0, 'e')], 50)
+  assert.deepEqual(rows.map((x) => x.lanes), [3, 3, 3, 2, 2])
+  assert.deepEqual(rows.map((x) => x.shown - x.start), [0, 0, 0, 5, 5])
+  // a real overlap still stands beside
+  assert.deepEqual(lay([at('15:00', 90, 'a'), at('16:00', 30, 'b')], 30).map((x) => x.lanes), [2, 2])
 })

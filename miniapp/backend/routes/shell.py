@@ -26,6 +26,7 @@ from core import cats_gate
 from core.repos import pg_people_repo
 from core.repos.pg_memory_repo import PgMemoryRepo
 from core.repos.pg_nexus_lists_repo import PgArcanaInventoryRepo, PgNexusListsRepo
+from core.date_extract import to_local_wall
 from core.user_manager import get_user_id
 from miniapp.backend._helpers import cat_from_notion, extract_time, prio_from_notion, select_of, title_plain, to_local_date, today_user_tz
 from miniapp.backend._moon import moon_phase, next_phases
@@ -117,6 +118,8 @@ def _task_item(task, today: date, tz: int, subtasks: List[dict], done: bool) -> 
         "repeat": task.repeat if task.repeat not in ("Нет", "", None) else "",
         "remind": bool(task.reminder),
         "dur": task.duration_min or 0,       # minutes; 0: not said
+        "ring": to_local_wall(task.reminder, tz)[:16] if task.reminder else "",
+        "note": task.note or "", "sitter": bool(getattr(task, "for_sitter", False)),
     }
 
 
