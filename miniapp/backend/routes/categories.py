@@ -5,11 +5,12 @@ import logging
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import func, select
 
+from arcana.repos.grimoire_repo import category_labels as grimoire_labels
 from core import categories
 from core.config import EXPENSE_CATEGORIES, INCOME_CATEGORIES
 from core.list_manager import LIST_CATEGORIES
+from core.repos import tasks_repo
 from core.user_manager import get_user_id
 from miniapp.backend.auth import current_user_id
 
@@ -19,13 +20,7 @@ router = APIRouter()
 
 
 def _task_categories_sync() -> list:
-    from core.repos.pg_tasks_repo import get_engine
-    from core.repos.tasks_tables import task_category
-    with get_engine().connect() as conn:
-        rows = conn.execute(
-            select(task_category.c.code).order_by(task_category.c.id)
-        ).fetchall()
-    return [r[0] for r in rows]
+    return tasks_repo.category_codes()
 
 
 def _for_tasks(code: str) -> bool:
@@ -35,17 +30,10 @@ def _for_tasks(code: str) -> bool:
 
 def _offered_and_frequent(user_id: str) -> tuple[list, list]:
     """Task categories, and up to four of them the owner's tasks use most."""
-    from core.repos.pg_tasks_repo import get_engine
-    from core.repos.tasks_tables import task_category, tasks
     offered = [c for c in _task_categories_sync() if _for_tasks(c)]
     if not user_id:
         return offered, []
-    query = (select(task_category.c.code).join(tasks, tasks.c.category_id == task_category.c.id)
-             .where(tasks.c.user_id == user_id).group_by(task_category.c.code)
-             .order_by(func.count().desc(), task_category.c.code))
-    with get_engine().connect() as conn:
-        used = [r[0] for r in conn.execute(query).fetchall()]
-    return offered, [c for c in used if c in offered][:4]
+    return offered, [c for c in tasks_repo.categories_by_use(user_id) if c in offered][:4]
 
 
 @router.get("/categories")
@@ -73,9 +61,8 @@ async def get_categories(
         from arcana.handlers.works import WORK_CATEGORY_MAP
         cats = list(WORK_CATEGORY_MAP.values())
     elif type == "grimoire":
-        # 📖 Гримуар — display-лейблы категорий (arcana/repos/pg_grimoire_repo.py)
-        from arcana.repos.pg_grimoire_repo import _CODE_TO_DISPLAY
-        cats = list(_CODE_TO_DISPLAY.values())
+        # 📖 Гримуар — display-лейблы категорий
+        cats = grimoire_labels()
     else:  # memory
         from miniapp.backend.routes.memory import CANONICAL_CATEGORIES
         cats = list(CANONICAL_CATEGORIES)

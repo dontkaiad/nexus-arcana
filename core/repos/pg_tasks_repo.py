@@ -650,6 +650,22 @@ def _rebase_tz_sync(user_id: str, old_offset: int, new_offset: int) -> int:
     return moved
 
 
+def category_codes_sync() -> List[str]:
+    """Every task category, in the order of the directory."""
+    with get_engine().connect() as conn:
+        rows = conn.execute(select(task_category.c.code).order_by(task_category.c.id)).fetchall()
+    return [r[0] for r in rows]
+
+
+def categories_by_use_sync(user_id: str) -> List[str]:
+    """The categories of the owner's tasks, the most used first."""
+    query = (select(task_category.c.code).join(tasks, tasks.c.category_id == task_category.c.id)
+             .where(tasks.c.user_id == require_owner(user_id)).group_by(task_category.c.code)
+             .order_by(func.count().desc(), task_category.c.code))
+    with get_engine().connect() as conn:
+        return [r[0] for r in conn.execute(query).fetchall()]
+
+
 class PgTasksRepo:
     async def rebase_tz(self, user_id: str, old_offset: int, new_offset: int) -> int:
         """Owner changed zone: recurring series by local clock, all-day dates keep their day (see `_rebase_tz_sync`)."""
