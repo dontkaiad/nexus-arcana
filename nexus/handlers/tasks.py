@@ -12,6 +12,7 @@ from typing import Optional
 
 from aiogram import Router, Bot
 from aiogram.types import Message, InlineKeyboardMarkup, InlineKeyboardButton
+from core.categories import label as category_label
 from core import categories
 from core.task_categories import resolve_task_category  # noqa: F401  (бот и тесты берут отсюда)
 from core.date_extract import day_words
@@ -517,7 +518,7 @@ async def handle_last_task_clarify(
             await message.answer(edit_refusal(deeds.editing.Edited("", rejected=refused)))
             return True  # сообщение обработано, ничего не пишем
         update_props["category"] = codes["category"]
-        response_text = f"🏷 Категория: {codes['category']}"
+        response_text = f"🏷 Категория: {category_label(codes['category'])}"
 
     # ── Приоритет ─────────────────────────────────────────────────────────────────
     elif _CLARIFY_PRIORITY_RE.search(text):
