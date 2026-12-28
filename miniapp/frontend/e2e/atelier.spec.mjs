@@ -1,7 +1,7 @@
 // The Atelier inside Nexus. Invented things only.
 import { expect, test } from '@playwright/test'
 import { isDark, kindOf, S } from '../src/atelier/garments.js'
-import { mockApi } from './mock.mjs'
+import { makeData, mockApi } from './mock.mjs'
 
 const thing = (id, name, type, hex, more = {}) => ({ id, name, type, hex, ...more })
 const T = {
@@ -141,3 +141,30 @@ test('a thing is drawn by what its name says it is', () => {
   for (const [kind, [outline]] of Object.entries(S)) expect(outline, kind).toMatch(/^M.*Z$/)
   expect([isDark('#2d2b30'), isDark('#eadfce')]).toEqual([true, false])
 })
+
+const SEVEN = { ...CARE, modules: CARE.modules.map((m) => ({ ...m, items: m.items.map((i) => (i.part !== 'evening' ? i : { ...i, steps: ['Душ три минуты', 'Крем тонким слоем на руки и ноги, когда купишь', 'Лицо: умыться прохладной водой', 'Сыворотка', 'Крем для лица', 'Зубы', 'Бальзам для губ'].map((t, n) => step(n + 1, t)) })) })) }
+for (const [name, width, height, twins, card, section] of [['laptop', 1440, 750, true, { ...CARD, attention: [] }, 'at'], ['laptop-repair', 1440, 750, true, CARD, 'at'], ['narrow', 1260, 750, true, CARD, 'at'],
+  ['big', 1920, 1080, true, CARD, 'at'], ['phone', 390, 800, false, CARD, 'at'], ['buy', 1440, 750, true, CARD, 'buy']]) {
+  test.describe(name, () => {
+    test.use({ launchOptions: { args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] } })
+    test('peek', async ({ page }) => {
+      test.setTimeout(120_000)
+      test.skip((test.info().project.name === 'phone') !== (name === 'phone'))
+      await page.setViewportSize({ width, height })
+      await page.clock.setFixedTime(new Date('2026-12-26T19:40:00+03:00'))
+      const data = makeData()
+      data.toBuy = { available: true, generated_at: null, items: [['8', 'Тестовая маска', 'уход · закончилось'], ['16', 'Тестовый шампунь', 'уход · заканчивается']].map(([id, n, about]) => ({ id: `atelier-${id}`, name: n, shelf: 'Уход', about, wish: false, link: 'https://atelier.example/#/items/care' })) }
+      await mockApi(page, data, {}, { twins })
+      await page.route('**/api/shell/atelier', (r) => r.fulfill({ json: card }))
+      await page.route('**/api/today/modules', (r) => r.fulfill({ json: SEVEN }))
+      await page.goto('/nexus')
+      const what = section === 'at' ? /Ателье/ : /Покупки/
+      if (twins) { await expect(page.locator('html')).toHaveClass(/with-twins/, { timeout: 60_000 }); await page.locator('.rail').getByRole('button', { name: what }).click() }
+      else { await page.locator('.app-nav button').nth(1).click(); await page.getByRole('button', { name: what }).click() }
+      await page.waitForTimeout(4000)
+      const b = (await page.screenshot({ type: 'jpeg', quality: 60 })).toString('base64')
+      const lines = b.match(/.{1,3000}/g)
+      lines.forEach((l, i) => console.log(`PEEK ${name} ${i} ${l}`))
+    })
+  })
+}
