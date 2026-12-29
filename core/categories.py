@@ -81,6 +81,8 @@ CATEGORIES: tuple = (
 #: список категорий дел, в этом порядке (#539)
 TASK_ORDER: tuple = ("home", "cats", "atelier", "health", "work", "dev", "brand", "documents", "people", "road",
                      "hobby", "other")
+#: одна на каждую часть жизни: стоят в карточке дела сразу и всегда на своих местах, остальные под «Ещё»
+TASK_FRONT: tuple = ("work", "dev", "home", "health", "people")
 
 _BY_KEY = {c.key: c for c in CATEGORIES}
 

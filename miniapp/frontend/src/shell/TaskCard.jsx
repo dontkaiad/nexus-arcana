@@ -199,8 +199,8 @@ export function TaskCard({ type, payload, item, today, shownDay = today, planTim
   }
 
   const offered = cats?.categories || []
-  // the chosen one and up to four of the most used stand in the row, the rest under «Ещё»
-  const front = [...new Set([task.cat, ...(cats?.frequent || offered).slice(0, 4)].filter(Boolean))]
+  // one of each part of life stands in the row, always in its place; the chosen one is there too, the rest under «Ещё»
+  const front = [...new Set([...(cats?.front || offered.slice(0, 4)), task.cat].filter(Boolean))]
   const categories = front.map((c) => [c, catName(c)])
   const others = offered.filter((c) => !front.includes(c)).map((c) => [c, catName(c)])
   const rings = task.date && task.time && !task.repeat ? before(task) : false

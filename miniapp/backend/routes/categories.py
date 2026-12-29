@@ -11,7 +11,6 @@ from core import categories
 from core.config import EXPENSE_CATEGORIES, INCOME_CATEGORIES
 from core.list_manager import LIST_CATEGORIES
 from core.repos import tasks_repo
-from core.user_manager import get_user_id
 from miniapp.backend.auth import current_user_id
 
 logger = logging.getLogger("miniapp.categories")
@@ -28,12 +27,11 @@ def _for_tasks(code: str) -> bool:
     return categories.find(code) is None or categories.find(code, categories.TASKS) is not None
 
 
-def _offered_and_frequent(user_id: str) -> tuple[list, list]:
-    """Task categories, and up to four of them the owner's tasks use most."""
+def _offered() -> tuple[list, list]:
+    """Task categories, and those that stand in the card of a task at once."""
     offered = [c for c in _task_categories_sync() if _for_tasks(c)]
-    if not user_id:
-        return offered, []
-    return offered, [c for c in tasks_repo.categories_by_use(user_id) if c in offered][:4]
+    front = [categories.get(k) for k in categories.TASK_FRONT]
+    return offered, [c for f in front for c in offered if categories.find(c, categories.TASKS) is f]
 
 
 @router.get("/categories")
@@ -47,9 +45,8 @@ async def get_categories(
 
     if type == "task":
         import asyncio
-        user_id = (await get_user_id(tg_id)) or ""
-        cats, frequent = await asyncio.to_thread(_offered_and_frequent, user_id)
-        return {"type": type, "categories": cats, "frequent": frequent}
+        cats, front = await asyncio.to_thread(_offered)
+        return {"type": type, "categories": cats, "front": front}
     elif type == "expense":
         cats = list(EXPENSE_CATEGORIES)
     elif type == "income":

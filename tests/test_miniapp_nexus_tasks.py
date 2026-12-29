@@ -830,10 +830,11 @@ def test_task_edit_no_time_needs_a_day(client):
     assert r.status_code == 400
 
 
-def test_task_categories_offer_no_money_ones_and_name_the_frequent(client):
-    with patch("miniapp.backend.routes.categories.get_user_id", AsyncMock(return_value=FAKE_USER_ID)):
-        r = client.get("/api/categories?type=task")
+def test_task_categories_offer_no_money_ones_and_name_the_front(client):
+    r = client.get("/api/categories?type=task")
     assert r.status_code == 200
     body = r.json()
     assert not [c for c in body["categories"] if "Зарплата" in c or "Подписки" in c]
-    assert len(body["frequent"]) <= 4 and set(body["frequent"]) <= set(body["categories"])
+    from core import categories
+    assert [categories.find(c, categories.TASKS).name for c in body["front"]] == ["Работа", "Проекты", "Дом", "Здоровье", "Люди"]
+    assert set(body["front"]) <= set(body["categories"])

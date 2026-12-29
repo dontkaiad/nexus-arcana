@@ -7,6 +7,3 @@ def category_codes() -> list:
     return category_codes_sync()
 
 
-def categories_by_use(user_id: str) -> list:
-    from core.repos.pg_tasks_repo import categories_by_use_sync
-    return categories_by_use_sync(user_id)

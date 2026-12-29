@@ -84,7 +84,7 @@ export function ThingCard({ item, kind, row, onSaved, onGone }) {
   const number = (key, v) => { const n = parseFloat(String(v).replace(/[\s₽]/g, '').replace(',', '.')) || 0; save({ [key]: n || '' }, { [key]: n }) }
 
   const offered = cats?.categories || []
-  const front = [...new Set([now.category, ...(cats?.frequent || offered).slice(0, 4)].filter(Boolean))]
+  const front = [...new Set([now.category, ...offered.slice(0, 4)].filter(Boolean))]
   const others = offered.filter((c) => !front.includes(c))
   const tile = (c) => [c, catName(c)]
 
