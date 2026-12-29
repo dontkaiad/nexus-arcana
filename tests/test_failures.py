@@ -28,6 +28,9 @@ class FakeBot:
         self.sent.append(method)
         return True
 
+    async def me(self):
+        return User(id=BOT, is_bot=True, first_name="b", username="Some_Test_Bot")
+
     async def set_message_reaction(self, **kw):
         return await self(SetMessageReaction(**kw))
 
@@ -35,8 +38,10 @@ class FakeBot:
         return [m.text for m in self.sent if getattr(m, "text", None)]
 
 
-def _message(words, *, who=OWNER, kind="private"):
-    return Message(message_id=7, date=datetime.now(timezone.utc), chat=Chat(id=who, type=kind),
+def _message(words, *, who=OWNER, kind="private", to=None):
+    reply = Message(message_id=6, date=datetime.now(timezone.utc), chat=Chat(id=who, type=kind),
+                    from_user=User(id=to, is_bot=to == BOT, first_name="y"), text="раньше") if to else None
+    return Message(reply_to_message=reply, message_id=7, date=datetime.now(timezone.utc), chat=Chat(id=who, type=kind),
                    from_user=User(id=who, is_bot=False, first_name="x"), text=words)
 
 
@@ -87,9 +92,17 @@ async def test_a_failed_button_is_told(alerts):
 
 async def test_a_guest_gets_no_technical_marks_and_a_group_no_words():
     bot = FakeBot()
-    await _feed(bot, exc=RuntimeError("x"), guests=True, message=_message("хочу в субботу", who=42, kind="group"))
+    await _feed(bot, exc=RuntimeError("x"), guests=True, message=_message("хочу в субботу", who=42, kind="group", to=BOT))
     assert bot.texts() == [failures.FAILED_GUEST]
     assert not [m for m in bot.sent if getattr(m, "reaction", None)]
+
+
+@pytest.mark.parametrize("words,to,told", [("как дела", None, False), ("как дела", 43, False), ("напиши @other_bot", None, False),
+                                           ("как дела", BOT, True), ("@some_test_bot слоты", None, True), ("/slots", None, True)])
+async def test_in_a_group_only_who_spoke_to_the_bot_hears_of_a_failure(alerts, words, to, told):
+    bot = FakeBot()
+    await _feed(bot, exc=RuntimeError("x"), guests=True, message=_message(words, who=42, kind="supergroup", to=to))
+    assert bool(bot.texts()) is told and len(alerts) == 1
 
 
 async def test_a_stranger_of_nexus_gets_nothing(alerts):

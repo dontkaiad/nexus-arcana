@@ -31,6 +31,17 @@ def _private(chat: Any) -> bool:
     return getattr(chat, "type", None) == "private"
 
 
+async def _spoken_to(message: Any) -> bool:
+    """In a group the bot reads what people say to each other: a failure over their words is nobody's business there."""
+    if _private(message.chat):
+        return True
+    words = message.text or message.caption or ""
+    reply = message.reply_to_message
+    if words.startswith("/") or reply is not None and reply.from_user is not None and reply.from_user.id == message.bot.id:
+        return True
+    return "@" in words and f"@{(await message.bot.me()).username}".lower() in words.lower()
+
+
 async def _tell_message(message: Any, *, guests: bool) -> None:
     words = message.text or message.caption or ""
     text = FAILED_GUEST if guests else FAILED
@@ -78,7 +89,8 @@ def install(dp: Dispatcher, bot_key: str, *, guests: bool = False) -> None:
             if not guests and (source.from_user is None or source.from_user.id not in config.allowed_ids):
                 return True
             if message is not None:
-                await _tell_message(message, guests=guests)
+                if await _spoken_to(message):
+                    await _tell_message(message, guests=guests)
             else:
                 await _tell_press(call, guests=guests)
         except Exception as e:  # noqa: BLE001
