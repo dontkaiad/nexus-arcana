@@ -132,7 +132,7 @@ def _reschedule_sync(engine, booking_id: int, start_at: datetime, end_at: dateti
         row = conn.execute(
             booking.update()
             .where(_mine(booking_id, user_id))
-            .values(start_at=start_at, end_at=end_at)
+            .values(start_at=start_at, end_at=end_at, hours=(end_at - start_at).total_seconds() / 3600)
             .returning(booking)
         ).first()
     return _row_to_booking(row) if row else None

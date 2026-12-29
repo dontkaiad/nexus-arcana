@@ -273,6 +273,10 @@ message before either the regex path or the model fallback responds — Zarya
 never reacts to un-addressed group chatter. Non-owner users cannot add Zarya
 to a group (`on_membership_changed` kicks her back out).
 
+A reply to a booking is what the meeting is for, unless it begins with a command: «перенеси на пятницу в 19», «перенеси на
+сегодня до завтра» (`parse_move`, the owner only) moves it, what is not said stays as it was; «отмени» points at the button.
+Words that are not understood are asked again and never written.
+
 ### What a group chat may see (ADR-0067)
 
 A group answer is written as if a stranger reads it; `zarya/privacy.py` is the one point that decides.

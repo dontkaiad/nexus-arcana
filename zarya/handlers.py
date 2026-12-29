@@ -22,11 +22,11 @@ from aiogram.types import (
 
 from core import login_tokens as login_tokens_mod
 from core.booking.busy import busy_intervals, merge_intervals
-from core.booking.linkage import link_booking, unlink_booking, update_linked_title
+from core.booking.linkage import link_booking, unlink_booking, update_linked_time, update_linked_title
 from core.booking import trip as trip_mod
 from core.booking.pending_purpose import get_pending, pop_pending, set_pending
 from core.booking.repo import (
-    create_booking, get_booking, list_bookings, set_booking_note, set_booking_status,
+    create_booking, get_booking, list_bookings, reschedule_booking, set_booking_note, set_booking_status,
 )
 from core.booking.slots import free_slots
 from core.config import config
@@ -36,7 +36,8 @@ from zarya.people_door import booking_role
 from zarya.privacy import PERSONAL, PUBLIC
 from zarya.formatting import (
     MSK, day_phrase, epoch, extract_asked_date, from_epoch, group_slots_by_day,
-    MAX_HOURS, OWNER_MAX_HOURS, agenda_range, date_from_bot_reply, day_shift, follow_up_day, format_agenda, free_day_phrase, parse_quick_booking, slot_label, wants_agenda, wants_slots,
+    MAX_HOURS, OWNER_MAX_HOURS, agenda_range, date_from_bot_reply, day_shift, follow_up_day, format_agenda, free_day_phrase, parse_move, parse_quick_booking, slot_label, wants_agenda, wants_cancel, wants_move,
+    wants_slots,
 )
 
 logger = logging.getLogger("zarya.handlers")
@@ -312,6 +313,12 @@ async def on_booking_reply(msg: Message, booking_id: int, role: str = "guest", t
     if not (is_owner or (tg_id and tg_id == b.requester_tg_id)):
         await msg.answer("Это не твоя бронь 🙂")
         return
+    if wants_move(msg.text or ""):                        # a command is never written as what the meeting is for
+        await _move_by_words(msg, b, role)
+        return
+    if wants_cancel(msg.text or ""):
+        await msg.answer("Чтобы отменить, нажми «❌ Отменить бронь» под тем сообщением 💅")
+        return
     note = " ".join((msg.text or "").split())[:_NOTE_MAX].rstrip()
     b2 = await set_booking_note(booking_id, note, user_id=b.user_id) or b
     await update_linked_title(b2)
@@ -331,6 +338,43 @@ async def on_booking_reply(msg: Message, booking_id: int, role: str = "guest", t
             f"⭐ <b>{html.escape(b2.requester_name)}</b> уточнил(а) цель · {when}\n💬 {html.escape(note)}",
             bot=msg.bot,
         )
+
+
+async def _move_by_words(msg: Message, b, role: str) -> None:
+    if role != "admin":
+        await msg.answer("Переношу только по слову Кай. Отмени бронь кнопкой и выбери другое время, или напиши ей 💅")
+        return
+    length = b.hours or 1
+    asked = parse_move(msg.text or "", datetime.now(MSK).date(), b.start_at, length, OWNER_MAX_HOURS)
+    if asked is None:
+        await msg.answer("Не поняла, на когда. Напиши, например: «перенеси на пятницу в 19» или «перенеси на сегодня до завтра» 💅")
+        return
+    start, hours = asked
+    if start <= datetime.now(timezone.utc):
+        await msg.answer("Это время уже пролетело 💅")
+        return
+    end = start + timedelta(hours=hours)
+    clash = [iv for iv in await busy_intervals(b.user_id, start, end)
+             if iv.overlaps(start, end) and not (iv.source == "booking" and iv.ref_id == str(b.id))]
+    moved = await reschedule_booking(b.id, start, end, user_id=b.user_id)
+    if not moved:
+        await msg.answer("Не нашла эту бронь 💅")
+        return
+    await update_linked_time(moved)
+    scheduler.schedule(moved)
+    _heard(msg, role)
+    when, in_group = slot_label(start, hours=hours), privacy.is_group(msg.chat)
+    try:
+        await msg.reply_to_message.edit_text(
+            f"✅ {when}" if in_group or not moved.note else f"✅ {when}\n💬 {html.escape(moved.note)}", reply_markup=_cancel_kb(b.id))
+    except Exception as e:  # noqa: BLE001 — the message may be too old
+        logger.info("booking #%s reply edit failed: %s", b.id, e)
+    warn = "".join(f"\n⚠️ пересекается с: {'занято' if in_group else html.escape(iv.label or 'занято')} "
+                   f"{iv.start.astimezone(MSK):%H:%M}–{iv.end.astimezone(MSK):%H:%M}" for iv in clash[:3])
+    await msg.answer(f"Перенесла: {when} 💅{warn}")
+    _did(msg, role, f"перенесла бронь на {when}")
+    from core.booking.owner_cancel import notify_friend
+    await notify_friend(moved, f"🔄 Кай перенесла встречу на {when} (МСК). Если не подходит, напиши ей.", cancel_kb=True)
 
 
 # ── «уезжаю с X по Y» (только admin): блок в букинге + задача «Выбрать ситтера для котов» ───────────

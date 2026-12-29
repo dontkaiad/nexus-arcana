@@ -1078,3 +1078,56 @@ def test_the_owner_books_over_days(text, day_delta, hm, hours, note):
     assert (q.day, (q.hour, q.minute), q.hours, q.note) == (today + timedelta(days=day_delta), hm, hours, note)
     if hours > 12:
         assert parse_quick_booking(text, today) is None      # a friend cannot take a whole day
+
+
+_WAS = datetime(2026, 12, 30, 19, 0, tzinfo=UTC)          # Wednesday 22:00 in Moscow, a day long
+_TUE = date(2026, 12, 29)
+
+
+@pytest.mark.parametrize("words, start, hours", [
+    ("перенеси на сегодня до завтра", "29.12 22:00", 24),
+    ("перенеси на сегодня", "29.12 22:00", 24),
+    ("Перенеси на пятницу в 19", "01.01 19:00", 24),
+    ("передвинь на 20:00", None, None),                    # «на 20:00» alone is not read: nothing is guessed
+    ("передвинь в 20:00", "30.12 20:00", 24),
+    ("перенеси на завтра с 18 до 23", "30.12 18:00", 5),
+    ("перенеси на сегодня с 21 до завтра до 12", "29.12 21:00", 15),
+    ("перенеси на сегодня до завтра до 12", "29.12 22:00", 14),
+    ("перенеси на 02.01 в 15", "02.01 15:00", 24),
+    ("перенеси", None, None),
+    ("перенеси на 5 января в 19", None, None),
+    ("перенеси на следующую пятницу", None, None),
+])
+def test_a_booking_is_moved_by_words(words, start, hours):
+    from zarya.formatting import MSK, OWNER_MAX_HOURS, parse_move
+    got = parse_move(words, _TUE, _WAS, 24, OWNER_MAX_HOURS)
+    assert (got and (got[0].astimezone(MSK).strftime("%d.%m %H:%M"), got[1])) == (start and (start, hours))
+
+
+@pytest.mark.parametrize("words, move, cancel", [
+    ("перенеси на завтра", True, False), ("сдвинь на вечер", True, False), ("отмени", False, True), ("отмени бронь", False, True),
+    ("шашлыки", False, False), ("отмена свадьбы, поминки", False, False), ("перенос шкафа", False, False), ("принести торт", False, False),
+])
+def test_a_command_is_told_from_what_the_meeting_is_for(words, move, cancel):
+    from zarya.formatting import wants_cancel, wants_move
+    assert (wants_move(words), wants_cancel(words)) == (move, cancel)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("role, words, moves", [
+    ("admin", "перенеси на завтра", True), ("admin", "перенеси", False), ("friend", "перенеси на завтра", False), ("admin", "отмени", False)])
+async def test_a_command_under_a_booking_never_becomes_its_note(role, words, moves):
+    from zarya.handlers import on_booking_reply
+    m = _reply_msg(words)
+    b = _booking_obj(note="шашлыки")
+    g, s, u, n = _patch_reply_deps(b)
+    with g, s as set_note, u, n, patch("zarya.handlers.busy_intervals", AsyncMock(return_value=[])), \
+            patch("zarya.handlers.reschedule_booking", AsyncMock(return_value=b)) as move, \
+            patch("zarya.handlers.update_linked_time", AsyncMock()) as retime, patch("zarya.handlers.scheduler.schedule") as arm, \
+            patch("core.booking.owner_cancel.notify_friend", AsyncMock()) as told:
+        await on_booking_reply(m, booking_id=7, role=role, tg_id=42)
+    set_note.assert_not_awaited()
+    assert move.await_count == retime.await_count == arm.call_count == told.await_count == int(moves)
+    assert m.answer.call_args[0][0].startswith("Перенесла") is moves
+    if moves:
+        assert "💬 шашлыки" in m.reply_to_message.edit_text.call_args[0][0]

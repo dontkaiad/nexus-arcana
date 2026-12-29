@@ -182,7 +182,8 @@ async def test_reschedule_friends_updates_task_deadline():
     eng = _engine()
     b = await link_booking(await _booking(eng, "friends"), engine=eng)
     new_start = START + timedelta(days=3)
-    moved = await reschedule_booking(b.id, new_start, new_start + timedelta(hours=1), user_id=b.user_id, engine=eng)
+    moved = await reschedule_booking(b.id, new_start, new_start + timedelta(hours=5), user_id=b.user_id, engine=eng)
+    assert moved.hours == 5                                  # a new length is kept, not only the new end
     with patch("core.deeds.move", AsyncMock()) as move:
         with edit_on(eng):
             await update_linked_time(moved, engine=eng)

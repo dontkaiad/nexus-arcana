@@ -245,6 +245,55 @@ def parse_quick_booking(text: str, today: date, longest: float = MAX_HOURS) -> O
     return QuickBooking(day=day, hour=hour, minute=minute, hours=hours, note=_note_of(t))
 
 
+# ── an answer to a booking that is a command, not what the meeting is for ────
+
+_MOVE_RE = re.compile(r"^\W*(?:перенес(?:и|ти|ём|ем)|(?:пере|с|по|ото)двин(?:ь|уть|ем)|перестав(?:ь|ить))(?:те)?(?![а-яё])", re.IGNORECASE)
+_CANCEL_RE = re.compile(r"^\W*(?:отмен(?:и|ить|а|яем|яй)|удали(?:ть)?|убери|убрать)(?:те)?(?:\s+(?:эту\s+)?(?:бронь|встречу|запись))?\W*$", re.IGNORECASE)
+_UNTIL_DAY_RE = re.compile(rf"\bдо\s+(?P<day>{_DATE_WORDS})(?:\s+(?:до\s+|в\s+)?(?P<h>\d{{1,2}})(?::(?P<m>\d{{2}}))?)?(?!\d)", re.IGNORECASE)
+
+
+def wants_move(text: str) -> bool:
+    return bool(_MOVE_RE.search(text or ""))
+
+
+def wants_cancel(text: str) -> bool:
+    return bool(_CANCEL_RE.search(text or ""))
+
+
+def parse_move(text: str, today: date, start_at: datetime, hours: float, longest: float = MAX_HOURS) -> "Optional[tuple[datetime, float]]":
+    """«перенеси на сегодня до завтра», «перенеси на пятницу в 19», «передвинь на 20:00» → the new start and length. What is
+    not said stays as it was. None: the words are not understood, and nothing is guessed."""
+    t = _MOVE_RE.sub(" ", text or "")
+    was, till = start_at.astimezone(MSK), (start_at + timedelta(hours=hours)).astimezone(MSK)
+    if _TO_DAY_RE.search(t):
+        q = parse_quick_booking(t, today, longest)
+        return (q.start(), q.hours or hours) if q else None
+    until = _UNTIL_DAY_RE.search(t)
+    if until:
+        t = t[:until.start()] + " " + t[until.end():]
+    if re.search(r"следующ", t, re.IGNORECASE):
+        return None
+    day = extract_asked_date(t, today) or date_from_bot_reply(t, today)
+    rest = _DDMM_RE.sub(" ", _DATE_STRIP_RE.sub(" ", t))
+    if _NOT_SAME_DAY_RE.search(rest):
+        return None
+    q = parse_quick_booking(f"сегодня {rest}", day or was.date(), longest)      # the day is known: only the hours are read
+    if q is None and (day is None or re.search(r"\d", rest)):
+        return None
+    start = q.start() if q else datetime.combine(day, was.time(), tzinfo=MSK)
+    if until:
+        last = extract_asked_date(until["day"], today)
+        if last < start.date():
+            last += timedelta(days=7)
+        h, m = (int(until["h"]), int(until["m"] or 0)) if until["h"] else (till.hour, till.minute)
+        if h > 23 or m > 59:
+            return None
+        hours = (datetime.combine(last, time(h, m), tzinfo=MSK) - start).total_seconds() / 3600
+    elif q and q.hours:
+        hours = q.hours
+    return (start, hours) if 0 < hours <= longest else None
+
+
 # ── admin agenda: «что у меня завтра», «задачи на неделе» ────────────────────
 
 _AGENDA_RE = re.compile(
