@@ -318,11 +318,28 @@ async def test_after_midnight_the_evening_goes_on_till_four(owner, client):
     await _task(owner, "Вечернее", f"{_day(-1)}T23:00:00+03:00")
     await _task(owner, "Ночное", f"{_day()}T00:30:00+03:00")
     closed = await _task(owner, "Закрытое ночью", f"{_day(-1)}T22:00:00+03:00")
-    await PgTasksRepo().claim_done(closed, owner, done_at=datetime.now(timezone.utc))
+    await PgTasksRepo().claim_done(closed, owner, done_at=datetime.fromisoformat(f"{_day()}T00:40:00+03:00"))
     with patch.object(shell, "_still_evening", return_value=True):
         plan = client.get(f"/api/day/plan?mode=nexus&day={_day(-1)}").json()["plan"]
     assert sorted((p["title"], p["done"], p.get("late", False)) for p in plan) == [
         ("Вечернее", False, False), ("Закрытое ночью", True, False), ("Ночное", False, True)]
+
+
+@pytest.mark.asyncio
+async def test_from_four_on_the_night_behind_does_not_stretch_the_day(owner, client):
+    done = await _task(owner, "Сделанное ночью", f"{_day()}T00:15:00+03:00")
+    await PgTasksRepo().claim_done(done, owner, done_at=datetime.fromisoformat(f"{_day()}T00:26:00+03:00"))
+    await _task(owner, "Забытое ночью", f"{_day()}T01:00:00+03:00")
+    await _task(owner, "Дневное", f"{_day()}T17:00:00+03:00")
+    with patch.object(shell, "_still_evening", return_value=False):
+        day = client.get("/api/day?mode=nexus").json()
+        before = client.get(f"/api/day/plan?mode=nexus&day={_day(-1)}").json()["plan"]
+        week = client.get("/api/week?mode=nexus").json()
+    assert [(p["title"], p["time"]) for p in day["plan"]] == [("Дневное", "17:00")]
+    assert "Забытое ночью" in [w["question"] for w in day["waiting"]]                    # not lost: asked
+    assert [(p["title"], p["time"], p["done"], p.get("late")) for p in before] == [
+        ("Сделанное ночью", "00:15", True, True), ("Забытое ночью", "01:00", False, True)]
+    assert [x["title"] for x in week["days"][0]["items"]] == ["Дневное"] and [x["title"] for x in week["past"]] == ["Забытое ночью"]
 
 
 def test_the_day_turns_at_four():

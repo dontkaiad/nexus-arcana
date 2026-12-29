@@ -139,6 +139,11 @@ def _by_weight(items: List[dict]) -> List[dict]:
 # what is put at the small hours is planned the evening before: it stands under the midnight of that day (`late`), and after
 # midnight, when the day turns, at its own hour
 _SMALL_HOURS = "04:00"
+_TURNS = 4
+
+
+def _is_small(time: str) -> bool:
+    return bool(time) and time < _SMALL_HOURS
 
 
 def _late_time(task, today: date, tz: int) -> str:
@@ -146,7 +151,7 @@ def _late_time(task, today: date, tz: int) -> str:
     if (task.repeat_time or "").strip() or getattr(task, "deadline_all_day", False) or to_local_date(task.deadline, tz) != today + timedelta(days=1):
         return ""
     time = extract_time(task.deadline, tz) or ""
-    return time if time and time < _SMALL_HOURS else ""
+    return time if _is_small(time) else ""
 
 
 def _by_hour(x: dict) -> tuple:
@@ -176,7 +181,10 @@ def _still_evening(tz: int, now: Optional[datetime] = None) -> bool:
 async def _nexus_plan(user_id: str, today: date, tz: int, real: Optional[date] = None, evening: bool = False) -> Dict[str, Any]:
     """The plan of `today`. `real`: the day it is now, when `today` is another one, leafed to. What of a series was missed is not
     known for a day gone, and it does not stand before its own day.
-    `evening`: it is past midnight and this day still goes on, what is closed now is closed on it."""
+    `evening`: it is past midnight and this day still goes on, what is closed now is closed on it.
+    From four on the small hours of this date are over with the evening before: they do not draw the day from midnight."""
+    fresh = real is None and not evening and _still_evening(tz)      # the new date before four: its day has not begun
+    turned = real is None and not evening and not fresh
     tasks, points = await asyncio.gather(_safe(_tasks.list_all(user_id), []), _task_points(user_id))
     plan: List[dict] = []
     overdue: List[dict] = []
@@ -186,11 +194,17 @@ async def _nexus_plan(user_id: str, today: date, tz: int, real: Optional[date] =
             continue
         subtasks = points(t)
         # a task closed by the bot may carry no completion time: the last change stands for it
-        done_today = to_local_date(t.completed_at or (t.last_edited if t.status in ("Done", "Complete") else ""), tz) in (today, *([today + timedelta(days=1)] if evening else []))
+        closed = t.completed_at or (t.last_edited if t.status in ("Done", "Complete") else "")
         if t.status in ("Done", "Complete"):
-            if done_today:
-                plan.append(_task_item(t, today, tz, subtasks, True))
+            if to_local_date(closed, tz if fresh else tz - _TURNS) == today:      # closed at one at night: of the evening before
+                item = _task_item(t, today, tz, subtasks, True)
+                if late := _late_time(t, today, tz):
+                    item.update(time=late, late=True, date=(today + timedelta(days=1)).isoformat())
+                elif turned and not item["repeat"] and _is_small(item["time"]):
+                    item["time"] = ""
+                plan.append(item)
             continue
+        done_today = to_local_date(closed, tz) in (today, *([today + timedelta(days=1)] if evening else []))
         repeating = bool((t.repeat_time or "").strip())
         if repeating and done_today:
             plan.append(_task_item(t, today, tz, subtasks, True))
@@ -198,14 +212,15 @@ async def _nexus_plan(user_id: str, today: date, tz: int, real: Optional[date] =
         if repeating and real and (today < real or not _stands_on(t, today, tz)):
             continue
         deadline = to_local_date(t.deadline, tz)
-        if deadline and deadline < today and not (repeating and real):
-            overdue.append({"id": t.id, "title": t.title, "section": _task_section(t), "days": (today - deadline).days,
+        small = turned and not repeating and _is_small(_task_item(t, today, tz, [], False)["time"])
+        if deadline and (deadline < today or small and deadline == today) and not (repeating and real):
+            overdue.append({"id": t.id, "title": t.title, "section": _task_section(t), "days": max(1, (today - deadline).days),
                             "item": _task_item(t, today, tz, subtasks, False)})
             continue
         if late := _late_time(t, today, tz):
             plan.append({**_task_item(t, today + timedelta(days=1), tz, subtasks, False), "time": late, "late": True})
         elif occurs_on(t, today, tz):
-            plan.append(_task_item(t, today, tz, subtasks, False))
+            plan.append({**_task_item(t, today, tz, subtasks, False), **({"time": ""} if small else {})})
         elif not (deadline or t.reminder or repeating):
             undated.append(_task_item(t, today, tz, subtasks, False))
     plan.sort(key=_by_hour)
