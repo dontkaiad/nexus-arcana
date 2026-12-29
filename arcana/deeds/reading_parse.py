@@ -372,6 +372,39 @@ async def parse(text: str, *, figurant_facts: Optional[List[str]] = None, ground
     return data
 
 
+def several(data: dict) -> list:
+    """The questions of a message that holds two or more; [] for a single reading."""
+    items = data.get("triplets") or data.get("items") or []       # «items» is the older key
+    return items if isinstance(items, list) and len(items) >= 2 else []
+
+
+def session_fields(data: dict) -> dict:
+    """What the questions of one message share."""
+    session_name = (data.get("session_name") or "").strip()
+    return {
+        "session_name": session_name,
+        "category_hint": data.get("session_category") or session_name or None,
+        "subject_name": (data.get("subject_name") or "").strip(),
+        "deck": match_deck(data.get("deck") or "Уэйт") or "Уэйт",
+        "client_name": (data.get("client_name") or "").strip() or None,
+    }
+
+
+def question_fields(data: dict, item: dict, number: int) -> dict:
+    """One question of a session; raw_area empty means the message named no area for it."""
+    session_name = (data.get("session_name") or "").strip()
+    cards_text = coerce_cards(item.get("cards"))
+    return {
+        "question": (item.get("question") or "").strip() or f"{session_name} · вопрос {number}",
+        "cards_text": cards_text,
+        "card_names": [c.strip() for c in cards_text.split(",") if c.strip()],
+        "bottom_card": (item.get("bottom_card") or "").strip(),
+        "raw_area": item.get("area"),
+        "spread_type": item.get("spread_type") or data.get("spread_type") or "Триплет",
+        "authored": (item.get("interpretation") or "").strip(),
+    }
+
+
 def fields(data: dict) -> dict:
     """The parsed message as the fields of one reading, the same for the bot and for a preview."""
     deck = match_deck(data.get("deck") or "") or "Уэйт"

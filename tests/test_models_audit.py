@@ -82,7 +82,7 @@ def test_no_model_literals_or_config_models_outside_models_module():
 
 # Sonnet (дорогая) — только эти роли и только в этих файлах.
 SONNET_ROLE_FILES = {
-    "narrative": {"arcana/handlers/sessions.py", "arcana/handlers/base.py"},
+    "narrative": {"arcana/handlers/sessions.py", "arcana/handlers/base.py", "arcana/deeds/interpretation.py"},
     "analysis": {"nexus/handlers/finance_budget_run.py"},
     "wellbeing": {"core/memory.py", "nexus/handlers/memory.py", "miniapp/backend/routes/memory.py",
                   "miniapp/backend/routes/weather.py"},

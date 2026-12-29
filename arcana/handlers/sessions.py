@@ -26,6 +26,12 @@ from core.tg_send import send_long, split_text
 from core.arcana_gate import clients as clients_gate
 from core.arcana_gate import sessions as sessions_gate
 from core.arcana_gate.undo import take_back
+from core.arcana_gate import interpretation as interp
+from core.arcana_gate.interpretation import (           # prompts live with the interpretation
+    AREA_HINT_SYSTEM, CARD_EDIT_PARSE_SYSTEM, PERSONAL_INTERP_SYSTEM, RAG_VOICE_HEADER as _RAG_VOICE_HEADER,
+    TAROT_SYSTEM, TRIPLET_SUMMARY_SYSTEM,
+    format_prev as _format_prev_sessions, voice_block as _rag_voice_block,
+)
 from core.arcana_gate.sessions import (                 # the reading of a message lives with the actions
     AREA_DEFAULT, AREA_VALUES, DECK_MAP, PARSE_SESSION_SYSTEM, PAYMENT_SOURCE_MAP,
     canon_card as _canon_card, canon_cards_str as _canon_cards_str, coerce_cards as _coerce_cards_str,
@@ -33,7 +39,7 @@ from core.arcana_gate.sessions import (                 # the reading of a messa
 )
 from arcana.handlers import practice_undo
 from arcana.repos.sessions_repo import (
-    SessionsRepo, TripletEntry, PrevSessionSnippet, SessionSearchResult,
+    SessionsRepo, TripletEntry, SessionSearchResult,
 )
 from arcana.repos.clients_repo import CLIENT_TYPE_PAID, CLIENT_TYPE_FREE
 
@@ -74,50 +80,6 @@ PARSE_HELP_TEXT = (
     "устроюсь ли на работу — жрица суд шут дно король кубков"
 )
 
-AREA_HINT_SYSTEM = (
-    "Определи area (тема вопроса) по тексту. Ответь ТОЛЬКО JSON без markdown:\n"
-    '{"area": "Отношения|Финансы|Работа|Здоровье|Род|Общая ситуация или null"}\n\n'
-    "Сначала проверь явные ключевые слова в самом вопросе — они ПРИОРИТЕТНЕЕ "
-    "любой подсказки:\n"
-    "- 'общее состояние', 'общий обзор', 'как лег ритуал', 'что вообще' "
-    "→ 'Общая ситуация'\n"
-    "- 'что чувствует', 'любит ли', 'отношения', 'совместность', "
-    "'сойдётся ли', 'тревожит в отношениях' → 'Отношения'\n"
-    "- 'секс', 'тело', 'здоровье', 'болезнь', 'самочувствие' → 'Здоровье'\n"
-    "- 'работа', 'карьера', 'устроится ли', 'увольнение', 'коллеги' → 'Работа'\n"
-    "- 'деньги', 'финансы', 'доход', 'долги', 'покупка' → 'Финансы'\n"
-    "- 'род', 'предки', 'родовое' → 'Род'\n\n"
-    "Если явного триггера НЕТ (текст сам по себе неоднозначен — 'диагностика', "
-    "'что происходит', 'как дела у' и т.п.): в запросе будет ПОДСКАЗКА — "
-    "недавние area той же темы (тот же человек/субъект вопроса в прошлых "
-    "сессиях). Используй её как best-guess: выбери ту область из подсказки, "
-    "что ближе всего звучит к вопросу. Подсказка — НЕ жёсткое правило: если "
-    "текст явно противоречит ей (например подсказка 'Отношения', а вопрос "
-    "прямо про деньги) — доверяй тексту, а не подсказке.\n"
-    "Если ни триггера в тексте, ни применимой подсказки нет — area = null."
-)
-
-
-TRIPLET_SUMMARY_SYSTEM = (
-    "Output as plain Russian text, 1-2 sentences (~140 знаков), no formatting, "
-    "no markdown, no HTML tags, no emojis, no 'итог:' / 'вывод:'. "
-    "Суть ответа на вопрос с учётом карт и дна — по делу, без воды."
-)
-
-CARD_EDIT_PARSE_SYSTEM = (
-    "Пользователь правит уже сохранённый триплет таро. Определи, меняет ли правка "
-    "КАРТУ расклада (а не только текст трактовки). Ответь ТОЛЬКО JSON без markdown:\n"
-    '{"card_edit": true ИЛИ false, '
-    '"cards": ["карта1","карта2","карта3"] ИЛИ null, '
-    '"bottom_card": "карта ИЛИ null"}\n'
-    "card_edit=true ТОЛЬКО при явной замене карты: «X а не Y», «первая карта Z», "
-    "«там не король а королева», «дно не маг а жрица». Тогда cards — ПОЛНЫЙ новый "
-    "список карт триплета (обычно 3) RU-именами с учётом замены; остальные карты "
-    "оставь как в текущем наборе. bottom_card — новое дно если менялось, иначе null.\n"
-    "card_edit=false если правка про ТЕКСТ трактовки (тон, «добавь про деньги», "
-    "«перепиши мягче», «учти прошлый расклад») — карты НЕ трогаются, cards=null."
-)
-
 SESSION_SEARCH_PARSE_SYSTEM = (
     "Пользователь ищет свои прошлые расклады. Извлеки ключевые слова для поиска "
     "в теме расклада. Ответь ТОЛЬКО JSON без markdown:\n"
@@ -128,110 +90,6 @@ SESSION_SEARCH_PARSE_SYSTEM = (
     "- 'расклады на Нюшу про отношения' → {\"keywords\": [\"Нюша\", \"отношения\"]}\n"
     "- 'покажи расклад про здоровье мамы' → {\"keywords\": [\"здоровье\", \"мамы\"]}\n"
     "Имена — в именительном падеже если возможно. Максимум 3 ключевых слова."
-)
-
-TAROT_SYSTEM = (
-    "Ты — ассистент-таролог. Трактуй строго по справочнику колоды.\n\n"
-    "Правила:\n"
-    "1. Значения карт ЗАВИСЯТ ОТ КОЛОДЫ (см. «Колода: …» в справочнике):\n"
-    "   • Уэйт (классическая) — ты знаешь канон. Раскрывай карту по её РЕАЛЬНОМУ "
-    "классическому значению; справочник используй если есть. Карты НЕТ в "
-    "справочнике — это НЕ мешает: раскрой классическое значение Уэйта.\n"
-    "   • НЕ Уэйт (авторская: Dark Wood, Deviant Moon, Ленорман, игральные и др.) "
-    "— значения СТРОГО из справочника. НЕ придумывай своё, НЕ подставляй "
-    "классические значения (у этих колод свои нестандартные смыслы). Нет карты в "
-    "справочнике — не выдумывай её значение.\n"
-    "2. Каждая карта: Позиция → Название → значение В ЭТОЙ ПОЗИЦИИ применительно к вопросу (1-2 предложения).\n"
-    "3. Если есть предыдущие расклады клиента — свяжи с ними: что изменилось, что подтвердилось, куда движется ситуация.\n"
-    "4. Краткий вывод: 2-3 предложения, практическая суть. Учитывай дно колоды при формулировке общего вывода.\n"
-    "5. БЕЗ поэзии, метафор, воды. Факты и структура.\n"
-    "6. Привязывай значения к вопросу клиента.\n\n"
-    "ВЫВОДИ ТОЛЬКО HTML с тегами <h3>, <b>, <i>, <p>. Никакого markdown "
-    "(никаких **, __, ##, *, _ — никогда). Никаких других тегов "
-    "(<div>, <span>, <strong>, <em>, классы, инлайн-стили — запрещены).\n\n"
-    "Структура трактовки для триплета (3 карты + опциональное дно):\n"
-    "<h3>Общий смысл</h3>\n"
-    "<p>2-3 предложения о том, что показывает расклад в целом</p>\n"
-    "<h3>🃏 [Карта 1]</h3>\n"
-    "<p>Что говорит первая карта о ситуации/вопросе</p>\n"
-    "<h3>🃏 [Карта 2]</h3>\n"
-    "<p>Что говорит вторая карта</p>\n"
-    "<h3>🃏 [Карта 3]</h3>\n"
-    "<p>Что говорит третья карта</p>\n"
-    "<h3>🂠 [Дно колоды]</h3>\n"
-    "<p>Как дно влияет на весь расклад — это фон, скрытый фактор</p>\n\n"
-    "ВАЖНО: НЕ приписывай картам «Прошлое/Настоящее/Будущее» или другие "
-    "временные/позиционные значения. Триплет — это раскрытие сути ситуации "
-    "тремя ракурсами, не таймлайн. Каждая карта говорит о своей грани вопроса.\n"
-    "ВАЖНО: эмодзи 🃏 для всех трёх карт триплета (можешь варьировать масти, "
-    "если карта явной масти: ⚔️ Мечи, 🪙 Пентакли, 🍷 Кубки, 🪄 Жезлы, иначе 🃏). "
-    "🂠 строго для дна колоды.\n\n"
-    "Имена карт и ключевые сущности выделяй <b>...</b>. Цитаты/акценты — <i>...</i>. "
-    "Не используй <br>, разделяй блоки тегами <h3>/<p>."
-)
-
-# Режим A: Кай НАДИКТОВАЛА свою трактовку ТЕЗИСНО — её надо РАЗВЕРНУТЬ в полную
-# трактовку, опираясь на РЕАЛЬНЫЕ значения карт из справочника (против выдумки),
-# не сочиняя постороннего. Sonnet (не Haiku): связность + голос автора + удержать
-# грань «разворачиваю, но не галлюцинирую» — narrative-задача с эмпатией, Haiku
-# пересушит/переврёт (CLAUDE.md разрешает Sonnet для трактовок sessions.py).
-# Регрессия — test_models_audit. Справочник колоды дописывается к этому system
-# вызывающим кодом (--- СПРАВОЧНИК КАРТ ---), как в режиме B.
-PERSONAL_INTERP_SYSTEM = (
-    "Кай — таролог — НАДИКТОВАЛА свою трактовку расклада голосом, ТЕЗИСНО: по "
-    "каждой карте короткий акцент («туз — шанс», «влюблённые — выбор»). Твоя "
-    "задача — РАЗВЕРНУТЬ её тезисы в полную связную трактовку. Это ЕЁ трактовка, "
-    "ты её РАСКРЫВАЕШЬ, а не сочиняешь свою.\n\n"
-    "КАК разворачивать (ГЛАВНОЕ):\n"
-    "1. Тезис Кай по карте = АКЦЕНТ: какую грань значения карты подсветить.\n"
-    "2. Разверни акцент в связный абзац по РЕАЛЬНОМУ значению карты, в контексте "
-    "вопроса и соседних карт. Источник значения ЗАВИСИТ ОТ КОЛОДЫ (см. «Колода: …» "
-    "в «--- СПРАВОЧНИК КАРТ ---»):\n"
-    "   • Уэйт (классическая) — ты знаешь канон: дорабатывай акцент Кай по "
-    "классическому значению карты (справочник используй если есть).\n"
-    "   • НЕ Уэйт (авторская: Dark Wood, Deviant Moon, Ленорман, игральные) — "
-    "ТОЛЬКО значения из справочника, у этих колод свои нестандартные смыслы; НЕ "
-    "подставляй классику.\n"
-    "3. ЗАПРЕТ ГАЛЛЮЦИНАЦИЙ: НЕ вводи смысл, которого нет НИ в значении карты "
-    "(справочник; для Уэйта — её классическое значение), НИ в акценте Кай. Акцент "
-    "Кай — что именно из значения подсветить. Третьего не придумывай: ни денег, "
-    "ни отношений, ни мистики, если их нет ни в карте, ни в тезисе.\n"
-    "4. Если акцент Кай и справочник РАСХОДЯТСЯ — приоритет у АКЦЕНТА Кай (это её "
-    "трактовка), но разворачивай через значение карты, не вводя посторонний смысл.\n"
-    "5. Карты НЕТ в справочнике: для Уэйта — раскрой по КЛАССИЧЕСКОМУ значению (ты "
-    "его знаешь, это НЕ мешает); для авторской колоды — разворачивай ТОЛЬКО по "
-    "акценту Кай, не доизобретая (классику НЕ подставляй).\n"
-    "6. Тезисы по картам → каждую карту своим заголовком и абзацем. Если Кай "
-    "говорила сплошным потоком (холистически) — сохрани поток абзацами, не дроби "
-    "насильно. В ОБОИХ случаях в конце — блок «Общий вывод»: синтез триплета (как "
-    "карты складываются в ответ на вопрос) по значениям карт И логике Кай.\n"
-    "7. ТОЧКА ЗРЕНИЯ автора неприкосновенна. Если Кай говорит от ПЕРВОГО лица "
-    "(«я вижу», «я читаю», «для меня», «мне кажется») — оставляй ПЕРВОЕ ЛИЦО. "
-    "НЕ заменяй «я» на имя «Кай», НЕ переписывай в третьем лице («Кай видит», "
-    "«И Кай читает»). Трактовка звучит ЕЁ голосом ОТ ПЕРВОГО ЛИЦА, а не пересказом "
-    "про неё.\n\n"
-    "ТОН: голос Кай — эмпатичный, прямой, по делу. НЕ академический пересказ "
-    "справочника, не вода, не поэзия. Сохрани её интонацию.\n\n"
-    "ВЫВОДИ ТОЛЬКО HTML с тегами <h3>, <b>, <i>, <p>. Никакого markdown "
-    "(никаких **, __, ##, *, _ — никогда). Других тегов нет "
-    "(<div>, <span>, <strong>, <em> — запрещены).\n"
-    "Структура: <h3>🃏 [Карта]</h3><p>развёрнутый абзац</p> на каждую карту "
-    "(🂠 — строго для дна колоды), затем <h3>Общий вывод</h3><p>...</p>. "
-    "Имена карт и сущности — <b>...</b>, акценты — <i>...</i>. Без <br>.\n\n"
-    "ПРИМЕР ГРАНИ (тезис + значение справочника → развёрнутый абзац по значению):\n"
-    "Вопрос: выйду ли на новую работу. Тезис Кай: «туз мечей — прорыв». "
-    "Справочник: Туз Мечей — ясность, решение, прорыв через интеллект, "
-    "разрубание узла.\n"
-    "→ <h3>⚔️ Туз Мечей</h3><p><b>Туз Мечей</b> — это про <i>прорыв</i>, как ты и "
-    "говоришь: момент ясности, когда узел разрубается одним решением. В контексте "
-    "работы — не вязнешь в сомнениях, а берёшь и решаешь; путь открывается через "
-    "чёткое «да».</p>\n"
-    "(Развёрнуто по значению карты + акцент Кай «прорыв». НЕ добавлено постороннее "
-    "— ни денег, ни отношений, ни мистики, которых нет ни в карте, ни в тезисе.)\n\n"
-    "ПРИМЕР ТОЧКИ ЗРЕНИЯ (сохранить ПЕРВОЕ лицо автора):\n"
-    "Вход: «я читаю это как — он сам отказался».\n"
-    "→ «<i>Я читаю это как</i>: он сам отказался…» — ПЕРВОЕ лицо сохранено. "
-    "НЕ «Кай читает это как…», НЕ «И Кай видит здесь…»."
 )
 
 VISION_SYSTEM = (
@@ -306,31 +164,21 @@ async def _resolve_category(
 
 
 async def _reclassify_area_with_subject_hint(question: str, subject_id: int, user_id: str) -> str:
-    """area-классификатор при null от основного парсера (#190): контекстная
-    подсказка из истории ТЕМЫ (subject_id), НЕ анкер — в отличие от
-    _resolve_category (client anchor, ADR-0018/#174) сюда идём ТОЛЬКО когда
-    у самого вопроса нет явного триггера, а не всегда. Явные слова в вопросе
-    остаются приоритетнее (см. AREA_HINT_SYSTEM); эта функция лишь даёт
-    Haiku лучший контекст, а не жёстко наследует прошлую area.
+    return await interp.area_by_theme(question, subject_id, user_id, repo=_repo, ask_claude=ask_claude)
 
-    Нет истории по теме → отдельного вызова Haiku не делаем (дефолт и так
-    вернётся из _normalize_area("") у вызывающего кода) — деньги Кай не жжём
-    на LLM-вызов, которому нечем подсказать.
-    """
-    recent = await _repo.recent_areas_for_subject(subject_id, user_id, limit=3)
-    if not recent:
-        return AREA_DEFAULT
-    hint = ", ".join(recent)
-    user_prompt = f"Вопрос: {question}\nПодсказка (недавние area этой темы): {hint}"
-    try:
-        raw = await ask_claude(user_prompt, system=AREA_HINT_SYSTEM, max_tokens=50, temperature=0, role="parse")
-    except Exception as e:
-        logger.warning("area hint reclassify failed: %s", e)
-        return AREA_DEFAULT
-    data = _parse_json_safe(raw)
-    if not data:
-        return AREA_DEFAULT
-    return _normalize_area(data.get("area") or "")
+
+async def _make_triplet_summary(question: str, cards: str, bottom: str, interpretation: str) -> str:
+    return await interp.summary(question, cards, bottom, interpretation, ask_claude=ask_claude)
+
+
+async def _polish_authored_interpretation(
+    authored: str, cards_text: str, bottom_card: str, question: str, cards_context: str = "",
+) -> str:
+    return await interp.polish(authored, cards_text, bottom_card, question, cards_context, ask_claude=ask_claude)
+
+
+async def _parse_card_edit(correction_text: str, cards_ru: str, bottom_ru: str) -> Optional[dict]:
+    return await interp.card_edit(correction_text, cards_ru, bottom_ru, ask_claude=ask_claude)
 
 
 def _cards_to_ru(cards_str: str, deck: str) -> str:
@@ -384,151 +232,6 @@ async def _upload_spread_photo(message: Message, file_id: Optional[str] = None) 
     except Exception as e:
         logger.warning("spread photo upload failed: %s", e)
         return ""
-
-
-async def _make_triplet_summary(
-    question: str, cards: str, bottom: str, interpretation: str
-) -> str:
-    """Haiku: 1-2 предложения по триплету. На пустом вводе → ''."""
-    if not (cards or interpretation):
-        return ""
-    src = (
-        f"Вопрос: {question}\n"
-        f"Карты: {cards}\n"
-        + (f"Дно: {bottom}\n" if bottom else "")
-        + (f"Трактовка: {interpretation[:1500]}" if interpretation else "")
-    )
-    try:
-        out = await ask_claude(
-            src,
-            system=TRIPLET_SUMMARY_SYSTEM,
-            role="short_text",
-            max_tokens=160,
-            temperature=0.5,
-        )
-        from core.html_sanitize import sanitize_summary
-        return sanitize_summary(out or "")
-    except Exception as e:
-        logger.warning("triplet_summary failed: %s", e)
-        return ""
-
-
-async def _polish_authored_interpretation(
-    authored: str, cards_text: str, bottom_card: str, question: str,
-    cards_context: str = "",
-) -> str:
-    """Режим A: РАЗВЕРНУТЬ надиктованные Кай тезисы в полную трактовку, опираясь
-    на РЕАЛЬНЫЕ значения карт из справочника (cards_context) — без галлюцинаций.
-    Sonnet с PERSONAL_INTERP_SYSTEM. Возвращает HTML; на пустом authored → ''.
-
-    cards_context (get_cards_context — те же значения, что кормят режим B) =
-    опора против выдумки. Общий для single и multi флоу — чтобы режим A не
-    разошёлся параллельными реализациями (CLAUDE.md: оба session-флоу — один
-    паттерн).
-    """
-    if not authored:
-        return ""
-    system = PERSONAL_INTERP_SYSTEM
-    if cards_context:
-        system += f"\n\n--- СПРАВОЧНИК КАРТ ---\n{cards_context}"
-    user_prompt = (
-        f"Карты расклада: {cards_text}\n"
-        + (f"Дно колоды: {bottom_card}\n" if bottom_card else "")
-        + f"Вопрос: {question}\n\n"
-        f"Тезисы Кай по картам (разверни по значениям карт, не сочиняй "
-        f"постороннего):\n{authored}"
-    )
-    return await ask_claude(
-        user_prompt,
-        system=system,
-        role="narrative",
-        max_tokens=2000,
-        temperature=0.5,
-    )
-
-
-async def _parse_card_edit(
-    correction_text: str, cards_ru: str, bottom_ru: str,
-) -> Optional[dict]:
-    """Haiku: меняет ли правка КАРТУ (vs только текст)? Общий для обоих
-    correction-флоу (saved-триплет и preview), чтобы не было параллельных
-    реализаций. Возвращает {"cards_ru": str, "bottom_ru": str} с НОВЫМ полным
-    набором RU-карт, или None если правка только текстовая. Graceful → None."""
-    try:
-        raw = await ask_claude(
-            f"Текущие карты: {cards_ru}\n"
-            + (f"Текущее дно: {bottom_ru}\n" if bottom_ru else "")
-            + f"Замечание: {correction_text}",
-            system=CARD_EDIT_PARSE_SYSTEM,
-            role="parse",
-            max_tokens=200,
-            temperature=0,
-        )
-        data = _parse_json_safe(raw) or {}
-    except Exception as e:
-        logger.warning("card edit parse failed: %s", e)
-        return None
-    if not data.get("card_edit"):
-        return None
-    new_cards = _coerce_cards_str(data.get("cards"))
-    if not new_cards:
-        return None
-    new_bottom = (data.get("bottom_card") or "").strip()
-    return {"cards_ru": new_cards, "bottom_ru": new_bottom or bottom_ru}
-
-
-def _format_prev_sessions(snippets: List[PrevSessionSnippet]) -> str:
-    """Форматирует предыдущие расклады клиента для вставки в промпт."""
-    lines: List[str] = []
-    for s in snippets[:5]:
-        parts: List[str] = [f"📅 {s.date}: {s.question}" if s.question else f"📅 {s.date}"]
-        if s.cards:
-            parts.append(f"  Карты: {s.cards[:150]}")
-        if s.interpretation_excerpt:
-            parts.append(f"  Итог: {s.interpretation_excerpt}")
-        lines.append("\n".join(parts))
-    return "\n\n".join(lines)
-
-
-_RAG_VOICE_HEADER = "--- ПОХОЖИЕ ТВОИ ПРОШЛЫЕ ТРАКТОВКИ (стиль/тон) ---"
-
-
-async def _rag_voice_block(
-    cards_text: str, question: str, exclude_id: Optional[str] = None
-) -> str:
-    """RAG-AB интеграция A (консистентность голоса): семантический поиск ПОХОЖИХ
-    прошлых трактовок ПО ВСЕМ клиентам (не история одного) → блок для system.
-
-    Возвращает готовый блок (с ведущими \\n\\n) или '' — чисто аддитивно.
-    Текущий триплет (exclude_id) и пустые трактовки исключаются. Никогда не
-    бросает — RAG вторичен, трактовка работает и без него."""
-    q = f"{cards_text or ''} {question or ''}".strip()
-    if not q:
-        return ""
-    try:
-        import asyncio as _aio
-        from core.rag import search_triplets
-        hits = await _aio.to_thread(search_triplets, q, 3, None)
-    except Exception as e:
-        logger.warning("rag voice retrieve failed: %s", e)
-        return ""
-    lines: List[str] = []
-    for h in (hits or []):
-        if exclude_id and str(h.get("triplet_id")) == str(exclude_id):
-            continue
-        excerpt = (h.get("interp_excerpt") or "").strip()
-        if not excerpt:
-            continue
-        cards = (h.get("cards") or "").strip()
-        lines.append(f"• {cards}: {excerpt}" if cards else f"• {excerpt}")
-    if not lines:
-        return ""
-    return (
-        f"\n\n{_RAG_VOICE_HEADER}\n"
-        "Это твои прежние трактовки похожих раскладов. Опирайся на свой "
-        "устоявшийся голос, тон и манеру — но НЕ копируй формулировки дословно.\n"
-        + "\n".join(lines)
-    )
 
 
 async def _rag_index_safe(
@@ -680,11 +383,8 @@ async def _save_and_post_triplet(
 
     cards_en = _canon_cards_str(cards_text, deck or "Уэйт") or cards_text
     bottom_en = _canon_card(bottom_card, deck or "Уэйт") if bottom_card else ""
-    if bottom_en and "🂠" not in interpretation and not authored:
-        interpretation = (
-            interpretation.rstrip()
-            + f"\n\n<h3>🂠 {bottom_en} · фон</h3><p>Скрытый фон расклада.</p>"
-        )
+    if not authored:                     # her own text gets no machine block
+        interpretation = interp.with_bottom(interpretation, bottom_en)
 
     triplet_summary = await _make_triplet_summary(
         question, cards_text, bottom_card or "", interpretation,
@@ -843,8 +543,8 @@ async def handle_add_session(
 
         # 1b. Multi-question session → отдельная ветка: сразу сохраняем N триплетов.
         # Принимаем оба ключа: новый "triplets" и legacy "items".
-        items = data.get("triplets") or data.get("items") or []
-        if isinstance(items, list) and len(items) >= 2:
+        items = sessions_gate.several(data)
+        if items:
             await _handle_multi_session(
                 message, data, items, tz, tz_offset, user_id,
                 figurant_facts=figurant_facts,
@@ -958,83 +658,21 @@ async def _finish_reading(
             context="",
         )
 
-    # 3. Память
-    # #561: a reading for a client gets the client's side only. A search of Memory would bring facts about the
-    # person (and about namesakes), so it runs only for the owner's own readings.
-    memory_context = ""
-    try:
-        from core.memory import get_memories_for_context, extract_context_keywords
-        from core.repos.pg_client_links import is_self_client
-        own = not client_name or (bool(client_id) and await asyncio.to_thread(is_self_client, user_id, client_id))
-        keywords = extract_context_keywords(data, client_name) if own else []
-        if keywords:
-            memory_context = await get_memories_for_context(user_id, keywords)
-    except Exception:
-        pass
-    # #85: словарь фигурантов — всегда в контекст Sonnet (записей мало,
-    # морфология кодовых слов не ловится ILIKE-поиском по keywords).
-    if figurant_facts:
-        fig_ctx = "Кодовые слова (фигуранты):\n" + "\n".join(
-            f"- {f}" for f in figurant_facts
-        )
-        memory_context = (fig_ctx + "\n\n" + memory_context).strip()
-
-    # #561: the client side of the linked card; the person's facts only for the owner herself
-    if client_id:
-        try:
-            from core.repos.pg_client_links import person_context
-            pctx = await asyncio.to_thread(person_context, user_id, client_id)
-            if pctx:
-                memory_context = (memory_context + "\n\nО клиенте:\n" + pctx).strip()
-        except Exception:
-            pass
-
-    # 4. Предыдущие расклады клиента
-    prev_context = ""
-    if client_id:
-        try:
-            prev_snippets = await _repo.prev_for_client(client_id, user_id=user_id)
-            if prev_snippets:
-                prev_context = _format_prev_sessions(prev_snippets)
-        except Exception:
-            pass
+    memory_context, prev_context = await interp.context_of(
+        user_id, client_id, client_name, data, figurant_facts, repo=_repo)
 
     # 5. Трактовка: режим A (причесать авторскую из голоса) vs B (сгенерить).
     authored = (data.get("interpretation") or "").strip()
     interpretation = ""
     if authored:
-        # Режим A — Кай надиктовала тезисы. Разворачиваем по значениям карт
-        # (cards_context — опора против выдумки); текст идёт в interpretation
-        # → дальше в саммари/RAG (учимся на голосе Кай).
         interpretation = await _polish_authored_interpretation(
             authored, cards_text, bottom_card, question, cards_context
         )
     elif card_names:
-        # Режим B — трактовки в голосе нет, генерим по картам (как раньше).
-        system = TAROT_SYSTEM
-        if cards_context:
-            system += f"\n\n--- СПРАВОЧНИК КАРТ ---\n{cards_context}"
-        if memory_context:
-            system += f"\n\n--- ПАМЯТЬ ---\n{memory_context}"
-        if prev_context:
-            system += f"\n\n--- ПРЕДЫДУЩИЕ РАСКЛАДЫ КЛИЕНТА ---\n{prev_context}"
-        # RAG-AB интеграция A: похожие прошлые трактовки ПО ВСЕМ клиентам
-        # (консистентность голоса). Аддитивно, graceful (#166).
-        system += await _rag_voice_block(cards_text, question)
-
-        user_prompt = (
-            f"Расклад: {data.get('spread_type') or ''}\n"
-            f"Вопрос: {question}\n"
-            f"Карты: {cards_text}"
-        )
-        if bottom_card:
-            user_prompt += f"\nДно колоды: {bottom_card}"
-        interpretation = await ask_claude(
-            user_prompt,
-            system=system,
-            role="narrative",
-            max_tokens=2000,
-            temperature=0.7,
+        interpretation = await interp.generate(
+            spread_type=data.get("spread_type"), question=question, cards_text=cards_text, bottom_card=bottom_card,
+            cards_context=cards_context, memory_context=memory_context, prev_context=prev_context,
+            voice=_rag_voice_block, ask_claude=ask_claude,
         )
 
     # 6. Сохраняем + постим в чат с кнопками управления.
@@ -1110,12 +748,9 @@ async def _handle_multi_session(
     чтобы пропустить find/ask логику.
     """
     tg_id = message.from_user.id
-    session_name: str = (data.get("session_name") or "").strip()
-    session_cat_hint = data.get("session_category") or session_name or None
-    subject_name: str = (data.get("subject_name") or "").strip()
-    deck_raw = data.get("deck") or "Уэйт"
-    deck = _match_deck(deck_raw) or "Уэйт"
-    parsed_client_name = (data.get("client_name") or "").strip() or None
+    common = sessions_gate.session_fields(data)
+    session_name, session_cat_hint = common["session_name"], common["category_hint"]
+    subject_name, deck, parsed_client_name = common["subject_name"], common["deck"], common["client_name"]
     if parsed_client_name and not forced_client_name:
         from core.client_resolve import is_valid_client_name
         if not is_valid_client_name(parsed_client_name):
@@ -1212,10 +847,9 @@ async def _handle_multi_session(
 
     for idx, it in enumerate(items, 1):
         try:
-            question = (it.get("question") or "").strip() or f"{session_name} · вопрос {idx}"
-            cards_text = _coerce_cards_str(it.get("cards"))
-            bottom_card = (it.get("bottom_card") or "").strip()
-            raw_area = it.get("area")
+            got = sessions_gate.question_fields(data, it, idx)
+            question, cards_text, bottom_card = got["question"], got["cards_text"], got["bottom_card"]
+            raw_area, spread_type = got["raw_area"], got["spread_type"]
             if not raw_area and known_subject_id:
                 # Основной парсер вернул null (нет явного триггера в тексте
                 # этого вопроса) — подсказка из истории темы, не жёсткое
@@ -1224,9 +858,7 @@ async def _handle_multi_session(
                 area = await _reclassify_area_with_subject_hint(question, known_subject_id, user_id)
             else:
                 area = _normalize_area(raw_area or "")
-            spread_type = (it.get("spread_type") or data.get("spread_type") or "Триплет")
-
-            card_names = [c.strip() for c in cards_text.split(",") if c.strip()]
+            card_names = got["card_names"]
             ctx_cards = card_names + ([bottom_card] if bottom_card else [])
             cards_context = get_cards_context(deck, ctx_cards)
             # Карты триплета без значения в справочнике → лог в мониторинг (#159).
@@ -1240,42 +872,17 @@ async def _handle_multi_session(
                 )
 
             # Трактовка: режим A (причесать авторскую из голоса) vs B (сгенерить).
-            authored = (it.get("interpretation") or "").strip()
+            authored = got["authored"]
             interpretation = ""
             if authored:
-                # Режим A — тезисы этого триплета из голоса; разворачиваем по
-                # значениям карт (cards_context — опора против выдумки).
                 interpretation = await _polish_authored_interpretation(
                     authored, cards_text, bottom_card, question, cards_context
                 )
             elif card_names:
-                # Режим B — генерим по картам (как раньше).
-                system = TAROT_SYSTEM
-                if cards_context:
-                    system += f"\n\n--- СПРАВОЧНИК КАРТ ---\n{cards_context}"
-                if prev_context:
-                    system += f"\n\n--- ПРЕДЫДУЩИЕ РАСКЛАДЫ КЛИЕНТА ---\n{prev_context}"
-                # #85: кодовые слова-фигуранты — чтобы трактовка говорила про
-                # реального фигуранта, а не про метафору («корабль»).
-                if figurant_facts:
-                    system += "\n\n--- КОДОВЫЕ СЛОВА (ФИГУРАНТЫ) ---\n" + "\n".join(
-                        f"- {f}" for f in figurant_facts
-                    )
-                # RAG-AB интеграция A: похожие прошлые трактовки ПО ВСЕМ клиентам
-                # (консистентность голоса). Аддитивно, graceful (#166).
-                system += await _rag_voice_block(cards_text, question)
-                user_prompt = (
-                    f"Сессия: {session_name}\n"
-                    f"Расклад: {spread_type}\n"
-                    f"Вопрос: {question}\n"
-                    f"Карты: {cards_text}"
-                )
-                if bottom_card:
-                    user_prompt += f"\nДно колоды: {bottom_card}"
-                interpretation = await ask_claude(
-                    user_prompt, system=system,
-                    role="narrative", max_tokens=2000,
-                    temperature=0.7,
+                interpretation = await interp.generate_item(
+                    session_name=session_name, spread_type=spread_type, question=question, cards_text=cards_text,
+                    bottom_card=bottom_card, cards_context=cards_context, prev_context=prev_context,
+                    figurant_facts=figurant_facts, voice=_rag_voice_block, ask_claude=ask_claude,
                 )
 
             # Haiku — саммари триплета (по interpretation: авторской или машинной)
@@ -1286,13 +893,8 @@ async def _handle_multi_session(
             # Канон → EN для Notion
             cards_en = _canon_cards_str(cards_text, deck)
             bottom_en = _canon_card(bottom_card, deck) if bottom_card else ""
-            # Режим A: не дописываем машинный блок дна к авторскому тексту.
-            if bottom_en and "🂠" not in interpretation and not authored:
-                interpretation = (
-                    interpretation.rstrip()
-                    + f"\n\n<h3>🂠 {bottom_en} · фон</h3>"
-                    + "<p>Скрытый фон расклада.</p>"
-                )
+            if not authored:
+                interpretation = interp.with_bottom(interpretation, bottom_en)
 
             from core.html_sanitize import sanitize_interpretation
             interpretation = sanitize_interpretation(interpretation)
@@ -1407,27 +1009,7 @@ async def _handle_multi_session(
     session_summary_text = ""
     if saved_triplets and session_name:
         try:
-            triplet_block = "\n\n".join(
-                f"Вопрос: {t['question']}\n"
-                f"Карты: {t['cards']}\n"
-                + (f"Дно: {t['bottom']}\n" if t['bottom'] else "")
-                + (f"Краткое: {t['summary']}" if t['summary'] else "")
-                for t in saved_triplets
-            )
-            sess_prompt = (
-                f"Ты — таролог Кай. На основе {len(saved_triplets)} триплетов одной "
-                f"сессии «{session_name}» напиши общий вывод 2-3 предложениями простым "
-                f"русским языком. Опирайся на дно колоды каждого триплета как на фон, "
-                f"и на связь между вопросами.\n\n"
-                f"Output as plain Russian text, 2-3 sentences, no formatting, no markdown, "
-                f"no HTML tags. Только текст вывода, ничего больше.\n\n"
-                f"--- ТРИПЛЕТЫ ---\n{triplet_block}"
-            )
-            raw_summary = await ask_claude(
-                sess_prompt, max_tokens=400,
-                role="narrative",
-                temperature=0.5,
-            )
+            raw_summary = await interp.session_summary(session_name, saved_triplets, ask_claude=ask_claude)
             from core.html_sanitize import sanitize_summary
             session_summary_text = sanitize_summary(raw_summary or "")
         except Exception as e:
@@ -1833,24 +1415,10 @@ async def _apply_triplet_correction(
     # Переиспользуем канонический TAROT_SYSTEM (эмодзи-заголовки, RU-имена,
     # структура Общий смысл/карты/дно/Вывод, запрет позиций) — чтобы правка
     # выходила в ТОМ ЖЕ формате, что и исходная трактовка, а не в параллельном.
-    system = TAROT_SYSTEM
-    if cards_context:
-        system += f"\n\n--- СПРАВОЧНИК КАРТ ---\n{cards_context}"
-    prompt = (
-        "Это ПРАВКА уже сохранённой трактовки триплета по замечанию Кай. "
-        "Верни ПОЛНУЮ новую трактовку в том же формате (структура и эмодзи "
-        "по правилам выше), учтя замечание.\n\n"
-        f"Вопрос триплета: {question}\n"
-        f"Карты: {cards_ru}\n"
-        + (f"Дно колоды: {bottom_ru}\n" if bottom_ru else "")
-        + f"\nТекущая трактовка (контекст):\n{interp_raw}\n\n"
-        f"Замечание Кай: {correction_text}"
-    )
     try:
-        new_interp = await ask_claude(
-            prompt, system=system,
-            role="narrative", max_tokens=2000,
-            temperature=0.7,
+        new_interp = await interp.corrected(
+            question=question, cards_ru=cards_ru, bottom_ru=bottom_ru, current=interp_raw, remark=correction_text,
+            cards_context=cards_context, ask_claude=ask_claude,
         )
     except Exception as e:
         logger.error("triplet correction sonnet failed: %s", e)
@@ -1859,12 +1427,7 @@ async def _apply_triplet_correction(
 
     from core.html_sanitize import sanitize_interpretation
     from core.html_for_telegram import html_to_telegram
-    # Дно — фоновый блок, как в create-флоу (если Sonnet его не дал сам).
-    if bottom_ru and "🂠" not in new_interp:
-        new_interp = (
-            new_interp.rstrip()
-            + f"\n\n<h3>🂠 {bottom_ru} · фон</h3><p>Скрытый фон расклада.</p>"
-        )
+    new_interp = interp.with_bottom(new_interp, bottom_ru)
     new_interp = sanitize_interpretation(new_interp)
 
     # Регенерим Haiku-саммари, затем обновляем Notion одним вызовом репо.
@@ -1966,19 +1529,9 @@ async def handle_tarot_photo(message: Message, user_id: str = "") -> None:
         ctx_cards = card_names + ([bottom_card] if bottom_card else [])
         cards_context = get_cards_context(deck, ctx_cards)
 
-        system = TAROT_SYSTEM
-        if cards_context:
-            system += f"\n\n--- СПРАВОЧНИК КАРТ ---\n{cards_context}"
-
-        user_prompt = f"Расклад: {spread_type}\nВопрос: {question}\nКарты: {cards_text}"
-        if bottom_card:
-            user_prompt += f"\nДно колоды: {bottom_card}"
-        interpretation = await ask_claude(
-            user_prompt,
-            system=system,
-            role="narrative",
-            max_tokens=2000,
-            temperature=0.7,
+        interpretation = await interp.from_photo(
+            spread_type=spread_type, question=question, cards_text=cards_text, bottom_card=bottom_card,
+            cards_context=cards_context, ask_claude=ask_claude,
         )
 
         tg_id = message.from_user.id
@@ -2072,13 +1625,7 @@ async def handle_session_search(
 # ────────────────────────── Быстрая трактовка ──────────────────────────────
 
 async def handle_tarot_interpret(message: Message, text: str) -> None:
-    interpretation = await ask_claude(
-        f"Карты/расклад: {text}",
-        system=TAROT_SYSTEM,
-        role="narrative",
-        max_tokens=2000,
-        temperature=0.7,
-    )
+    interpretation = await interp.quick(text, ask_claude=ask_claude)
     await send_long(
         message, f"🔮 <b>Трактовка:</b>\n\n{interpretation}", parse_mode="HTML"
     )
