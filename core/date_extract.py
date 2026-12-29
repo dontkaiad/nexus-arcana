@@ -19,15 +19,17 @@ WEEKDAY_MAP = {
     "воскресенье": 6, "воскресение": 6,
 }
 
-# group(1) — число (пусто в «через час» и «через неделю»), group(2) — единица.
+# group(1) — число (пусто в «через час» и «через неделю»), group(2) — единица, group(3) — «полчаса».
 REL_TIME_RE = _re.compile(
-    r"через\s+(?:(\d+)\s*|(?=(?:час|неделю)\b))(мин[а-я]*|час[а-я]*|ч\b|дн[а-я]*|день|дней|недел[а-я]*)",
+    r"через\s+(?:(?:(\d+)\s*|(?=(?:час|неделю)\b))(мин[а-я]*|час[а-я]*|ч\b|дн[а-я]*|день|дней|недел[а-я]*)|(полчаса)\b)",
     _re.IGNORECASE,
 )
 
 
 def _offset(m) -> tuple:
     """Совпадение REL_TIME_RE → (сдвиг, считается ли он целыми днями)."""
+    if m.group(3):
+        return timedelta(minutes=30), False
     n, unit = int(m.group(1) or 1), m.group(2).lower()
     if unit.startswith("мин"):
         return timedelta(minutes=n), False
@@ -138,10 +140,35 @@ _WHEN_WEEKDAY_RE = _re.compile(
     _re.IGNORECASE,
 )
 
+# «до пятницы», «к пятнице», «ко вторнику»: эти падежи — срок только после «до» и «к» («отчёт пятницы» — не срок).
+_DUE_WEEKDAYS = {form: number for number, forms in enumerate((
+    ("понедельника", "понедельнику"), ("вторника", "вторнику"), ("среды", "среде"), ("четверга", "четвергу"),
+    ("пятницы", "пятнице"), ("субботы", "субботе"), ("воскресенья", "воскресенью"))) for form in forms}
+_WHEN_DUE_WEEKDAY_RE = _re.compile(r"\b(?:до|к|ко)\s+(" + "|".join(_DUE_WEEKDAYS) + r")\b", _re.IGNORECASE)
+_WHEN_WEEKEND_RE = _re.compile(r"\bна\s+(?:(?:этих|эти)\s+)?выходны[хе]\b", _re.IGNORECASE)
+# «20.11», «20.11.2026». Месяц из двух цифр («1.5 литра» — не дата); после «в» это похоже на время («в 10.10»); с
+# единицей или деньгами после, и после «версия», «пункт» — число, а не день.
+_WHEN_DOTTED_RE = _re.compile(
+    r"(?<![\w.,:/])(?<!\bв\s)(?<!версия\s)(?<!версии\s)(?<!версию\s)(?<!пункт\s)(0?[1-9]|[12]\d|3[01])\.(0[1-9]|1[0-2])(?:\.(\d{4}|\d{2}))?(?![\w/]|[.,:]\d)"
+    r"(?!\s*(?:(?:л|г|кг|мл|мм|см|м|км|шт|вт|к|р|тыс|руб\w*|раз\w*)\b|[%₽$€]))",
+    _re.IGNORECASE,
+)
+
 
 def _days_in_month(y: int, m: int) -> int:
     nxt = datetime(y + (m == 12), (m % 12) + 1, 1)
     return (nxt - timedelta(days=1)).day
+
+
+def _calendar_date(day: int, month: int, now: datetime, year: Optional[int] = None) -> Optional[str]:
+    """День и месяц → дата. Без года прошедшее число — следующего года."""
+    if year is None:
+        year = now.year
+        if (month, day) < (now.month, now.day):
+            year += 1
+    if not 1 <= day <= _days_in_month(year, month):
+        return None
+    return "%04d-%02d-%02d" % (year, month, day)
 
 
 def _day_of_month_to_date(day: int, now: datetime) -> Optional[str]:
@@ -161,8 +188,10 @@ def parse_when(text: str, tz_offset: int, now: Optional[datetime] = None) -> dic
     """Сырая фраза → {"date": 'YYYY-MM-DD'|None, "time": 'HH:MM'|None}.
 
     Понимает: «через N мин/ч/дн», «сегодня/завтра/послезавтра» (ночью до 05:00
-    голое «завтра» = сегодня), день недели, «27 ноября», «20 числа»,
-    время «15:00», «в 15», «на 15 часов». Не нашла — поля None.
+    голое «завтра» = сегодня), день недели («в пятницу», «до пятницы», «к
+    пятнице» — названный сегодня день значит через неделю), «на выходных»
+    (ближайшая суббота, в субботу и воскресенье — сегодня), «27 ноября»,
+    «20.11», «20 числа», «через полчаса», время «15:00», «в 15», «на 15 часов». Не нашла — поля None.
     Время без даты НЕ получает дату (её берёт merge_when из задачи).
     """
     out = {"date": None, "time": None}
@@ -182,13 +211,12 @@ def parse_when(text: str, tz_offset: int, now: Optional[datetime] = None) -> dic
 
     m = _WHEN_MONTH_DATE_RE.search(low)
     if m:
-        day, month = int(m.group(1)), MONTHS[m.group(2)]
-        year = now.year
-        if 1 <= day <= _days_in_month(year, month):
-            if (month, day) < (now.month, now.day):
-                year += 1
-            if day <= _days_in_month(year, month):
-                out["date"] = "%04d-%02d-%02d" % (year, month, day)
+        out["date"] = _calendar_date(int(m.group(1)), MONTHS[m.group(2)], now)
+    if out["date"] is None:
+        m = _WHEN_DOTTED_RE.search(low)
+        if m:
+            year = m.group(3) and int(m.group(3)) + (2000 if len(m.group(3)) == 2 else 0)
+            out["date"] = _calendar_date(int(m.group(1)), int(m.group(2)), now, year)
     if out["date"] is None:
         m = _WHEN_DAY_NUM_RE.search(low)
         if m:
@@ -201,10 +229,13 @@ def parse_when(text: str, tz_offset: int, now: Optional[datetime] = None) -> dic
                 shift = 0
             out["date"] = (now + timedelta(days=shift)).strftime("%Y-%m-%d")
     if out["date"] is None:
-        m = _WHEN_WEEKDAY_RE.search(low)
-        if m:
-            diff = (WEEKDAY_MAP[m.group(1)] - now.weekday()) % 7 or 7
+        due, m = _WHEN_DUE_WEEKDAY_RE.search(low), _WHEN_WEEKDAY_RE.search(low)
+        number = _DUE_WEEKDAYS[due.group(1)] if due else WEEKDAY_MAP[m.group(1)] if m else None
+        if number is not None:
+            diff = (number - now.weekday()) % 7 or 7
             out["date"] = (now + timedelta(days=diff)).strftime("%Y-%m-%d")
+    if out["date"] is None and _WHEN_WEEKEND_RE.search(low):
+        out["date"] = (now + timedelta(days=max(5 - now.weekday(), 0))).strftime("%Y-%m-%d")
 
     out["time"] = _clock(low)
     return out
@@ -239,7 +270,8 @@ def merge_when(when: dict, *existing_walls: str, default_time: Optional[str] = N
 
 _WHEN_STRIP_RES = (
     _WHEN_REL_RE, _WHEN_MONTH_DATE_RE, _WHEN_DAY_NUM_RE, _WHEN_HHMM_RE,
-    _WHEN_HOURS_RE, _WHEN_AT_HOUR_RE, _WHEN_DAYWORD_RE, _WHEN_WEEKDAY_RE,
+    _WHEN_HOURS_RE, _WHEN_AT_HOUR_RE, _WHEN_DAYWORD_RE, _WHEN_DUE_WEEKDAY_RE, _WHEN_WEEKDAY_RE,
+    _WHEN_WEEKEND_RE, _WHEN_DOTTED_RE,
 )
 
 
