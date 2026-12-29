@@ -25,6 +25,7 @@ from core.shared_handlers import get_user_tz
 from core.tg_send import send_long, split_text
 from core.arcana_gate import clients as clients_gate
 from core.arcana_gate import sessions as sessions_gate
+from core.arcana_gate.undo import take_back
 from core.arcana_gate.sessions import (                 # the reading of a message lives with the actions
     AREA_DEFAULT, AREA_VALUES, DECK_MAP, PARSE_SESSION_SYSTEM, PAYMENT_SOURCE_MAP,
     canon_card as _canon_card, canon_cards_str as _canon_cards_str, coerce_cards as _coerce_cards_str,
@@ -1686,21 +1687,18 @@ async def _after_removal(entry: TripletEntry, user_id: str) -> None:
 
 @router.callback_query(F.data.startswith("sess_verdict_undo:"))
 async def cb_session_verdict_undo(call: CallbackQuery, user_id: str = "") -> None:
-    await practice_undo.press(call, user_id, sessions_gate.undo_verdict)
+    await practice_undo.press(call, user_id, "reading_verdict")
 
 
 @router.callback_query(F.data.startswith("session_undo:"))
 async def cb_session_undo(call: CallbackQuery, user_id: str = "") -> None:
-    number = call.data.partition(":")[2]
-    outcome, removed = "not_found", []
-    if number.isdigit():
-        outcome, removed = await sessions_gate.undo_save(user_id, int(number))
-    for page_id in removed:
+    taken = await take_back(user_id, "reading", call.data.partition(":")[2])
+    outcome = taken.outcome
+    for page_id in taken.rows:
         entry = await _repo.find_by_short_id(page_id, user_id)     # archived rows are still readable by id
         if entry:
             await _after_removal(entry, user_id)
-    words = practice_undo.WORDS.get(outcome, "Вернула не всё: что с тех пор меняли, оставила")
-    await call.answer(words, show_alert=outcome != "undone")
+    await call.answer(practice_undo.WORDS[outcome], show_alert=outcome != "undone")
     if outcome in ("undone", "already_undone"):
         try:
             await call.message.edit_reply_markup(reply_markup=None)

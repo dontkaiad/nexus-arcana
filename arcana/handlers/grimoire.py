@@ -11,6 +11,7 @@ from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKe
 
 from arcana import intake
 from core import arcana_gate, llm_health
+from core.arcana_gate.undo import take_back
 from core.claude_client import LLMUnavailable, ask_claude
 from core.error_log import log_error
 from arcana.repos.grimoire_repo import (
@@ -390,8 +391,7 @@ _UNDO_WORDS = {"undone": "↩️ Убрала из гримуара", "already_u
 
 @router.callback_query(F.data.startswith("grim_undo:"))
 async def cb_grimoire_undo(query: CallbackQuery, user_id: str = "") -> None:
-    number = query.data.partition(":")[2]
-    outcome = await arcana_gate.gateway().grimoire_undo(user_id, int(number)) if number.isdigit() else "not_found"
+    outcome = (await take_back(user_id, "grimoire", query.data.partition(":")[2])).outcome
     await query.answer(_UNDO_WORDS[outcome], show_alert=outcome != "undone")
     if outcome in ("undone", "already_undone"):
         try:
