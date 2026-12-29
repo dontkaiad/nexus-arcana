@@ -257,7 +257,7 @@ export async function mockApi(page, data = makeData(), rules = {}, { twins = fal
       if (body.date && body.date !== data.nexus.date) data.nexus.plan = data.nexus.plan.filter((x) => x.id !== m[2])
       return json(answer)
     }
-    if (path === '/api/categories') return json({ categories: url.searchParams.get('type') === 'work' ? ['🃏 Расклад', '✨ Ритуал'] : ['🏠 Быт', '🐾 Коты'] })
+    if (path === '/api/categories') return json({ categories: url.searchParams.get('type') === 'work' ? ['🃏 Расклад', '✨ Ритуал'] : ['🏠 Быт', '🐾 Коты', '💼 Работа', '🏥 Здоровье', '👥 Люди', '💳 Прочее'], front: url.searchParams.get('type') === 'task' ? ['💼 Работа', '🏠 Быт', '🏥 Здоровье'] : undefined })
     return method === 'GET' ? route.fulfill({ status: 404, json: {} }) : json({ ok: true })
   })
   await page.route(/telegram\.org/, (r) => r.fulfill({ body: '', contentType: 'application/javascript' }))

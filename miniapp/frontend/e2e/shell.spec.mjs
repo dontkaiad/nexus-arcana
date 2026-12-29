@@ -591,14 +591,20 @@ for (const mode of ['nexus', 'arcana']) {
   })
 }
 
-test('«Ещё» has the rest and no second set of buttons: the name, the length, the reminder, deleting in two presses', async ({ page }) => {
+test('the last button has the rest and no second set of buttons: the name, the length, the reminder, deleting in two presses', async ({ page }) => {
   const api = await open(page)
   await openTask(page, 'Созвон по проекту')
   const press = (name) => card(page).getByRole('button', { name, exact: true }).click()
   const sent = () => posted(api, '/api/tasks/3/edit').map((c) => c.body)
   await press('1,5 ч')
-  await press('Ещё')
+  await press('Название, точное время, напоминание')
   await expect(card(page).getByText('Редактировать')).toHaveCount(0)
+  // what it opened is brought up to be seen: not under the edge of the card, not under the water
+  const name = card(page).getByRole('textbox', { name: 'Название' })
+  await expect.poll(async () => name.evaluate((el) => {
+    const r = el.getBoundingClientRect(), shore = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--shore')) || innerHeight
+    return r.bottom <= (innerWidth < 1100 ? innerHeight : shore) && el.contains(document.elementFromPoint(r.x + 20, r.y + r.height / 2))
+  })).toBe(true)
   await press('За час')
   await card(page).getByRole('textbox', { name: 'Название' }).fill('Созвон с командой')
   await page.keyboard.press('Enter')
@@ -690,4 +696,15 @@ test('what the sitter sees is opened from the cats, not from the purchases', asy
   await openSectionByName(page, 'Коты', undefined, '.inline-tab')
   await page.getByRole('button', { name: 'Что видит ситтер' }).click()
   await expect(page.getByText('Тестовый корм')).toBeVisible()
+})
+
+test('the sections that do not stand at once open in their own row', async ({ page }) => {
+  const api = await open(page)
+  await openTask(page, 'Созвон по проекту')
+  const row = card(page).getByRole('group', { name: 'Раздел' })
+  await expect(row.getByRole('button', { name: 'Коты' })).toHaveCount(0)
+  await row.getByRole('button', { name: /^Ещё \d/ }).click()
+  await row.getByRole('button', { name: 'Коты' }).click()
+  await expect.poll(() => posted(api, '/api/tasks/3/cat').length + posted(api, '/api/tasks/3/edit').length).toBe(1)
+  expect(api.errors).toEqual([])
 })

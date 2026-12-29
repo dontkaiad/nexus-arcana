@@ -1,5 +1,5 @@
 // A thing of the day, edited by tiles: a press is saved at once. What is needed rarely (the name, an exact day and hour,
-// the reminder, the other sections, deleting) lives under «Ещё».
+// the reminder, deleting) lives under the last button, which says what is there.
 import { useUndone } from '../data/undo.js'
 import { useEffect, useRef, useState } from 'react'
 import { useOnce } from '../once.js'
@@ -17,18 +17,24 @@ const LENGTHS = [[15, '15 м'], [30, '30 м'], [60, '1 ч'], [90, '1,5 ч'], [12
 const RINGS = [[0, 'Вовремя'], [15, 'За 15 минут'], [60, 'За час'], [null, 'Не напоминать']]
 
 // `onClear` — a press on the chosen tile takes the choice back
-function Row({ label, options, value, onPick, onClear }) {
+// `rest`: what does not stand in the row at once opens in the same place, not somewhere below
+function Row({ label, options, rest = [], value, onPick, onClear }) {
+  const [all, setAll] = useState(false)
   return (
     <div className="pick" role="group" aria-label={label}>
       <small>{label}</small>
       <div>
-        {options.map(([v, text]) => (
+        {(all ? [...options, ...rest] : options).map(([v, text]) => (
           <button key={String(v)} type="button" className="chip" aria-pressed={v === value} onClick={() => (v !== value ? onPick(v) : onClear?.())}>{text}</button>
         ))}
+        {!all && rest.length > 0 && <button type="button" className="chip more" onClick={() => setAll(true)}>Ещё {rest.length}</button>}
       </div>
     </div>
   )
 }
+
+// what «Ещё» opened stands under the edge of the card, on the computer under the water too: it is brought up to be seen
+const bringUp = (el) => el?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
 
 // a line that is saved when it is left or by Enter
 function Name({ value, onSave }) {
@@ -129,7 +135,7 @@ export function TaskCard({ type, payload, item, today, shownDay = today, planTim
   const subtasks = [...own, ...added.filter((x) => !own.some((y) => String(y.id) === String(x.id)))].map((x) => (ticked.includes(x.id) ? { ...x, done: true } : x))
   const root = isWork ? '/api/arcana/works' : '/api/tasks'
 
-  // `whole`: the exact day and hour under «Ещё» move the series itself, the tiles only this one time
+  // `whole`: the exact day and hour at the bottom move the series itself, the tiles only this one time
   const save = async (fields, whole = false) => {
     const next = { ...task, ...fields }
     const was = changed
@@ -199,7 +205,7 @@ export function TaskCard({ type, payload, item, today, shownDay = today, planTim
   }
 
   const offered = cats?.categories || []
-  // one of each part of life stands in the row, always in its place; the chosen one is there too, the rest under «Ещё»
+  // one of each part of life stands in the row, always in its place; the chosen one is there too, the rest opens in the same row
   const front = [...new Set([...(cats?.front || offered.slice(0, 4)), task.cat].filter(Boolean))]
   const categories = front.map((c) => [c, catName(c)])
   const others = offered.filter((c) => !front.includes(c)).map((c) => [c, catName(c)])
@@ -211,20 +217,19 @@ export function TaskCard({ type, payload, item, today, shownDay = today, planTim
       <Row label="День" options={task.repeat ? dayChoices(today) : [...dayChoices(today), ['', 'Без даты']]} value={task.date}
         onPick={(date) => save(date ? { date } : { date: '', time: '' })} />
       {isWork && task.repeat
-        ? <p><small>Повторяется, час меняется в «Ещё»</small></p>
+        ? <p><small>Повторяется, час меняется ниже, в «Точное время»</small></p>
         : <Row label="Время" options={timeChoices(planTimes, task.time).map((t) => [t, t])} value={task.time} onPick={(time) => save({ time })} onClear={() => task.date && !task.repeat && save({ time: '' })} />}
-      {!isWork && task.repeat && <p><small>Повторяется. День и время здесь меняются на один раз, вся серия двигается в «Ещё»</small></p>}
+      {!isWork && task.repeat && <p><small>Повторяется. День и время здесь меняются на один раз, вся серия двигается ниже, в «Точное время»</small></p>}
       <Row label="Сколько займёт" options={LENGTHS.some(([m]) => m === task.dur) || !task.dur ? LENGTHS : [[task.dur, span(task.dur)], ...LENGTHS]} value={task.dur}
         onPick={(dur) => save({ dur })} onClear={() => save({ dur: 0 })} />
-      {categories.length > 0 && <Row label="Раздел" options={categories} value={task.cat} onPick={(cat) => save({ cat })} />}
+      {categories.length > 0 && <Row label="Раздел" options={categories} rest={others} value={task.cat} onPick={(cat) => save({ cat })} />}
       <Row label="Приоритет" options={PRIOS} value={task.prio} onPick={(prio) => save({ prio })} />
       <div className="pick"><div>
-        <button type="button" className="chip" aria-expanded={more} onClick={() => setMore(!more)}>Ещё</button>
+        <button type="button" className="chip" aria-expanded={more} onClick={() => setMore(!more)}>{more ? 'Свернуть' : isWork ? 'Точное время' : 'Название, точное время, напоминание'}</button>
         <button type="button" className="chip" onClick={remove} onBlur={() => setRemoving(false)}>{removing ? 'Точно удалить?' : 'Удалить'}</button>
       </div></div>
       {more && (
-        <>
-          {others.length > 0 && <Row label="Другие разделы" options={others} value={task.cat} onPick={(cat) => save({ cat })} />}
+        <div className="task-more" ref={bringUp}>
           {!isWork && <Name value={task.title} onSave={(title) => save({ title })} />}
           <Exact date={task.date} time={task.time} onSave={(fields) => save(fields, true)} />
           {!isWork && rings !== false && (
@@ -239,7 +244,7 @@ export function TaskCard({ type, payload, item, today, shownDay = today, planTim
               }}>Показывать ситтеру</button>
             </div></div>
           )}
-        </>
+        </div>
       )}
     </div>
   )
