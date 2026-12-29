@@ -17,7 +17,9 @@ from aiogram.types import (
     Message,
 )
 
-from core.claude_client import ask_claude, ask_claude_vision
+from arcana import intake
+from core import said_at
+from core.claude_client import LLMUnavailable, ask_claude, ask_claude_vision
 from core.error_log import log_error
 from core.shared_handlers import get_user_tz
 from core.tg_send import send_long, split_text
@@ -52,7 +54,7 @@ CATEGORY_CODE_DISPLAY = {
 
 def _now_iso(tz: timezone, at: Optional[datetime] = None) -> str:
     """Now, or `at`: the moment a record that waited for an answer was said."""
-    return (at.astimezone(tz) if at else datetime.now(tz)).isoformat()
+    return (at.astimezone(tz) if at else said_at.now(tz)).isoformat()
 
 
 # ────────────────────────── Промпты ────────────────────────────────────────
@@ -831,10 +833,10 @@ async def handle_add_session(
         from core.memory import get_figurant_facts
         figurant_facts = await get_figurant_facts(user_id)
         data = await sessions_gate.parse_reading(
-            text, figurant_facts=figurant_facts, ground_ref=ground_ref, ask_claude=ask_claude,
+            text, figurant_facts=figurant_facts, ground_ref=ground_ref, ask_claude=intake.asker(ask_claude),
         )
         if data is None:
-            await log_error(text, "parse_error", bot_label="🌒 Arcana", error_code="–")
+            await log_error("", "parse_error", bot_label="🌒 Arcana", error_code="–")
             await message.answer(PARSE_HELP_TEXT, parse_mode="HTML")
             return
 
@@ -897,10 +899,12 @@ async def handle_add_session(
             self_client_missing=self_client_missing, figurant_facts=figurant_facts,
         )
 
+    except LLMUnavailable:
+        raise                      # only while the router watches: the thought is kept (arcana/intake)
     except SessionParseError as e:
         logger.warning("session parse error: %s", e)
         await log_error(
-            (message.text or "")[:200], "parse_error",
+            "", "parse_error",
             bot_label="🌒 Arcana", error_code="parse",
         )
         await message.answer(PARSE_HELP_TEXT, parse_mode="HTML")
@@ -920,7 +924,7 @@ async def handle_add_session(
         else:
             code, suffix = "–", "что-то сломалось · пусть Кай правит код"
         logged = await log_error(
-            (message.text or "")[:200], "processing_error",
+            "", "processing_error",
             traceback=trace, bot_label="🌒 Arcana", error_code=code,
         )
         notion_status = "залогировано"
@@ -950,7 +954,7 @@ async def _finish_reading(
         await log_error(
             f"Колода {deck}: нет в справочнике — {', '.join(missing)}",
             "card_not_in_ref", bot_label="🌒 Arcana", error_code="ref",
-            context=(message.text or "")[:200],
+            context="",
         )
 
     # 3. Память
@@ -1228,10 +1232,10 @@ async def _handle_multi_session(
             missing = missing_cards(deck, ctx_cards)
             if missing:
                 await log_error(
-                    f"Колода {deck} · «{question}»: нет в справочнике — "
+                    f"Колода {deck}: нет в справочнике — "
                     f"{', '.join(missing)}",
                     "card_not_in_ref", bot_label="🌒 Arcana", error_code="ref",
-                    context=(message.text or "")[:200],
+                    context="",
                 )
 
             # Трактовка: режим A (причесать авторскую из голоса) vs B (сгенерить).

@@ -181,7 +181,7 @@ async def handle_work_done(message: Message, text: str, user_id: str = "") -> No
         else:
             code, suffix = "–", "что-то сломалось · пусть Кай правит код"
         logged = await log_error(
-            (message.text or "")[:200], "processing_error",
+            "", "processing_error",
             traceback=trace, bot_label="🌒 Arcana", error_code=code
         )
         notion_status = "залогировано"
@@ -229,7 +229,7 @@ async def handle_works_list(message: Message, user_id: str = "") -> None:
         else:
             code, suffix = "–", "что-то сломалось · пусть Кай правит код"
         logged = await log_error(
-            (message.text or "")[:200], "processing_error",
+            "", "processing_error",
             traceback=trace, bot_label="🌒 Arcana", error_code=code
         )
         notion_status = "залогировано"

@@ -9,6 +9,7 @@ from typing import List, Optional
 from aiogram import Router, F
 from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
 
+from arcana import intake
 from core import arcana_gate, llm_health
 from core.claude_client import LLMUnavailable, ask_claude
 from core.error_log import log_error
@@ -473,6 +474,8 @@ async def handle_grimoire_add(message: Message, text: str, user_id: str = "") ->
     except LLMUnavailable:
         # The model is down: only words said to the grimoire outright are written; a guess of the router is not.
         words = said_to_grimoire(text)
+        if not words and intake.is_watching():
+            raise                      # the thought is kept (arcana/intake)
         if words:
             await write_without_model(message, words, user_id)
         else:
