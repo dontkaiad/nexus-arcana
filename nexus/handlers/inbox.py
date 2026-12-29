@@ -162,6 +162,12 @@ def take(msg, user_id: str, source: str, words: Optional[str] = None) -> Optiona
 
 
 async def drain() -> None:
-    """Waits for the writes in flight (tests)."""
-    while _tasks:
-        await asyncio.gather(*list(_tasks))
+    """Waits for the writes in flight; the agent calls it for every message."""
+    await settled(_tasks)
+
+
+async def settled(tasks: set) -> None:
+    """Waits until nothing in the set is running. Finished tasks are skipped, not waited for: they leave the set by a
+    callback, and on 3.12 awaiting them alone never gives the loop a turn to run it — the bot would spin at full CPU."""
+    while pending := [t for t in tasks if not t.done()]:
+        await asyncio.wait(pending)

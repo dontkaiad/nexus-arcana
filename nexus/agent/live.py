@@ -194,8 +194,7 @@ async def drain() -> None:
 
 async def run(chat: int, batch: List[tuple]) -> None:
     """The messages of one wait, grouped by the thought the inbox made of them."""
-    while _holding:
-        await asyncio.gather(*list(_holding))
+    await inbox.settled(_holding)
     groups: Dict[Optional[int], List[tuple]] = {}
     for msg, text, user_id in batch:
         groups.setdefault(await _thought_of(user_id, chat, msg.message_id), []).append((msg, text, user_id))
