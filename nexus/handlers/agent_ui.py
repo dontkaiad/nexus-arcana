@@ -138,6 +138,12 @@ async def _press(call: CallbackQuery, user_id: str) -> None:
             for code, (label, _kind) in live.PLACES.items()]))
         await _toast(call)
         return
+    if verb == "q" and rest:                             # words kept unsorted: one of the four places
+        if await live.sort_kept(message_as_actor(call, ""), user_id, ref, rest[0], in_place=call.message.message_id):
+            await _toast(call)
+        else:
+            await _toast(call, "Уже записано")
+        return
     thought = await agent_repo.get(user_id, ref)          # bound to the owner: another's number finds nothing
     if thought is None:
         await _toast(call, "Не нашёл эту запись")

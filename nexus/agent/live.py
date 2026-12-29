@@ -25,6 +25,7 @@ from core.link_preview import find_urls
 from core.location import get_user_tz
 from nexus.agent import plan, ledger, money, changes, act, brain
 from nexus.handlers import inbox
+from nexus.repos.inbox_repo import SECRET_MARK
 from nexus.repos import agent_repo
 
 logger = logging.getLogger("nexus.agent")
@@ -42,6 +43,9 @@ PLACES = {"n": ("Заметка", "notes"), "t": ("Дело", "tasks"), "b": ("�
 
 # the question about a page that did not open is answered by code: what each answer does with the note already made
 LINK_ANSWERS = {"Почитать": None, "Купить": "b", "Одежда и уход": "w"}
+
+# under words that could not be sorted: each is written by code, without the model (#377)
+KEPT = {"b": "🛒 В покупки", "t": "📋 Задача", "n": "📝 Заметка", "m": "🧠 Запомнить"}
 
 # addresses are never «read in the other layout»: with a scheme, or a host followed by a path
 _ADDRESS = re.compile(r"(https?://\S+|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}/\S*)", re.I)
@@ -291,8 +295,7 @@ async def _finish(msg, user_id: str, thought, ctx: act.Ctx, result: Dict[str, An
     """`held` empty: a thought kept from before is being sorted, and nothing goes the old way for it."""
     if _no_model(result) and not await agent_repo.written(user_id, thought.id) and not reads_task_by_code(thought.text):
         # the old way needs the same model: the words wait and she is asked later (ADR-0075, section 8)
-        await agent_repo.move(user_id, thought.id, "unsorted", frm=("unsorted",), result={"status": "no_model"})
-        await msg.answer("Модель недоступна, сохранил в «Не разобрано».")
+        await _wait(msg, user_id, thought, {"status": "no_model"}, "Модель недоступна, сохранил в «Не разобрано».")
         return
     if result.get("status") == "small_talk" and held:      # a greeting: a word back, nothing is written; «ок» gets a reaction only
         from nexus.handlers.utils import react
@@ -323,12 +326,11 @@ async def _finish(msg, user_id: str, thought, ctx: act.Ctx, result: Dict[str, An
             return
         if result.get("backup") and llm_fallback.claude_down():
             # the old way knows Claude only and would answer «не понял»: the words wait instead
-            await agent_repo.move(user_id, thought.id, "unsorted", frm=("unsorted",), result={"status": "no_model"})
-            await msg.answer("Это пока не разберу, сохранил в «Не разобрано».")
+            await _wait(msg, user_id, thought, {"status": "no_model"}, "Это пока не разберу, сохранил в «Не разобрано».")
             return
         if not held:
-            await agent_repo.move(user_id, thought.id, "unsorted", frm=("unsorted",), result={**result, "status": "left"})
-            await msg.answer(f"Это сам разобрать не могу, лежит в «Не разобрано»:\n{escape(thought.text)}"[:REPLY_MAX])
+            await _wait(msg, user_id, thought, {**result, "status": "left"},
+                        f"Это сам разобрать не могу, лежит в «Не разобрано»:\n{escape(thought.text)}")
             return
         await agent_repo.move(user_id, thought.id, "placed", frm=("unsorted",), result={**result, "status": "old_path"})
         key = (msg.chat.id, msg.message_id)
@@ -447,8 +449,8 @@ async def sort_waiting(msg, user_id: str) -> None:
             ctx = await _context(msg, user_id, thought)
             ctx.said_at = thought.parts[0].sent_at
             if old_by_code(thought.text):
-                await agent_repo.move(user_id, thought_id, "unsorted", frm=("unsorted",), result={"status": "left"})
-                await msg.answer(f"Это сам разобрать не могу, лежит в «Не разобрано»:\n{escape(thought.text)}"[:REPLY_MAX])
+                await _wait(msg, user_id, thought, {"status": "left"},
+                            f"Это сам разобрать не могу, лежит в «Не разобрано»:\n{escape(thought.text)}")
                 continue
             rules = [r["text"] for r in await agent_repo.list_rules(user_id)]
             result = await brain.plan(user_id, thought, tz_offset=ctx.tz_offset, rules=rules, said_at=ctx.said_at)
@@ -556,7 +558,7 @@ async def answer(msg, user_id: str, thought_id: int, choice: str) -> None:
     if not enabled() or not await asyncio.to_thread(llm_budget.agent_may_run):
         await msg.answer(f"Разобрать сейчас не могу: агент выключен или на потолке расхода. Лежит в «Не разобрано»:\n"
                          f"{escape(thought.text)}\nответ: {escape(choice)}"[:REPLY_MAX],
-                         reply_markup=await _record_keyboard(user_id, thought_id))
+                         reply_markup=await _record_keyboard(user_id, thought_id) or kept_keyboard(thought_id))
         return
     already = await agent_repo.written(user_id, thought_id)
     _read_as_meant(thought)
@@ -631,6 +633,16 @@ async def place(msg, user_id: str, thought_id: int, code: str, *, rule: bool = T
     sensitive = _sensitive(thought)                # before the move below changes what the thought remembers
     _read_as_meant(thought)
     ctx = await _context(msg, user_id, thought)
+    line = await _put(ctx, thought, code)
+    if rule and not sensitive:
+        await agent_repo.add_rule(user_id, f"«{_short(thought.text)}» → {label}")
+    await _send(msg, user_id, thought, [line] if line else [], in_place=in_place)
+
+
+async def _put(ctx: act.Ctx, thought, code: str) -> str:
+    """Her words written where a button says, by code: the line of the reply."""
+    if code == "m":
+        return await act.do(ctx, "remember", {"about": "я", "fact": thought.text})
     if code == "t":
         ctx.sole_task = True
         when = parse_when(thought.text, ctx.tz_offset)
@@ -647,9 +659,70 @@ async def place(msg, user_id: str, thought_id: int, code: str, *, rule: bool = T
     else:
         line = await act.do(ctx, "add_note", {"text": thought.text,
                                              "to": {"a": "arcana", "w": "atelier"}.get(code, "notes")})
-    if rule and not sensitive:
-        await agent_repo.add_rule(user_id, f"«{_short(thought.text)}» → {label}")
-    await _send(msg, user_id, thought, [line] if line else [], in_place=in_place)
+    return line
+
+
+def kept_keyboard(thought_id: int) -> InlineKeyboardMarkup:
+    row = [_button(label, "q", thought_id, code) for code, label in KEPT.items()]
+    return InlineKeyboardMarkup(inline_keyboard=[row[:2], row[2:]])
+
+
+async def _wait(msg, user_id: str, thought, result: Dict[str, Any], said: str) -> None:
+    """The words stay in «Не разобрано», with the four places under them. The result keeps which messages they were."""
+    await agent_repo.move(user_id, thought.id, "unsorted", frm=("unsorted",),
+                          result={**result, "parts": [p.message_id for p in thought.parts]})
+    await msg.answer(said[:REPLY_MAX], reply_markup=kept_keyboard(thought.id))
+
+
+async def keep_words(msg, user_id: str, said: str) -> bool:
+    """The old way could not sort a message: it goes to the pile and the four places are offered. False: the inbox has no
+    words of it, the caller answers as before."""
+    try:
+        if not inbox.enabled() or not user_id:
+            return False
+        await inbox.drain()
+        thought_id = await _thought_of(user_id, msg.chat.id, msg.message_id)
+        if thought_id is None or not await agent_repo.move(user_id, thought_id, "unsorted",
+                                                           frm=("new", "placed", "unsorted")):
+            return False
+        thought = await agent_repo.get(user_id, thought_id)
+        mine = [p for p in thought.parts if p.message_id == msg.message_id]
+        thought.parts = mine
+        if not thought.text.strip() or thought.text == SECRET_MARK:
+            return False
+        await agent_repo.set_result(user_id, thought_id, {"status": "left", "parts": [msg.message_id]})
+        await msg.answer(f"{said}\n{escape(thought.text)}"[:REPLY_MAX], reply_markup=kept_keyboard(thought_id))
+        return True
+    except Exception as e:  # noqa: BLE001 — the caller still answers
+        logger.warning("agent keep failed (%s)", type(e).__name__)
+        return False
+
+
+async def sort_kept(msg, user_id: str, thought_id: int, code: str, *, in_place: int = 0) -> bool:
+    """One of the four buttons. The claim is one statement, so a second press writes nothing."""
+    if code not in KEPT or not await agent_repo.move(user_id, thought_id, "placed", frm=("unsorted",)):
+        return False
+    try:
+        thought = await agent_repo.get(user_id, thought_id)
+        only = (thought.result or {}).get("parts")
+        if only:
+            thought.parts = [p for p in thought.parts if p.message_id in only]
+        _read_as_meant(thought)
+        ctx = await _context(msg, user_id, thought)
+        line = await _put(ctx, thought, code)
+    except Exception:
+        await agent_repo.move(user_id, thought_id, "unsorted", frm=("placed",))
+        raise
+    if act.FAILED_MARK in line:
+        await agent_repo.move(user_id, thought_id, "unsorted", frm=("placed",))
+        await msg.answer(line, reply_markup=kept_keyboard(thought_id))
+        return True
+    await agent_repo.set_result(user_id, thought_id, {"mode": "live", "status": "kept", "code": code})
+    sent = await say_in_place(msg, line, await _record_keyboard(user_id, thought_id), in_place)
+    await _link_reply(msg, user_id, thought_id, sent)
+    from nexus.handlers.utils import react
+    await react(msg, "✍️")
+    return True
 
 
 async def sweep(bot) -> int:
@@ -660,7 +733,7 @@ async def sweep(bot) -> int:
         forgotten = await agent_repo.forgotten()
         for t in forgotten:
             await bot.send_message(t.chat_id, "Не успел разобрать перед перезапуском, лежит в «Не разобрано»:\n"
-                                   + escape(t.text)[:REPLY_MAX])
+                                   + escape(t.text)[:REPLY_MAX], reply_markup=kept_keyboard(t.id))
         return len(forgotten)
     except Exception as e:  # noqa: BLE001
         logger.warning("agent sweep failed (%s)", type(e).__name__)

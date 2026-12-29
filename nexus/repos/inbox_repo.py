@@ -5,6 +5,8 @@ import asyncio
 
 from nexus.repos import pg_inbox_repo as pg
 
+SECRET_MARK = pg.SECRET_MARK
+
 
 async def put_part(*args):
     return await asyncio.to_thread(pg.put_part, *args)
