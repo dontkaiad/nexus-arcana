@@ -12,7 +12,7 @@
       }
      ],
      "model": "claude-haiku-5-5",
-     "system": "shared/system-5d5f5c0c5f.json",
+     "system": "shared/system-fb96b5d1ba.json",
      "tool_choice": {
       "type": "any"
      },
@@ -247,7 +247,7 @@
       }
      ],
      "model": "claude-haiku-5-5",
-     "system": "shared/system-8a1ca4377a.json",
+     "system": "shared/system-7e1e584a54.json",
      "tool_choice": {
       "type": "any"
      },

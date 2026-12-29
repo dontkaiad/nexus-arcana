@@ -1,6 +1,7 @@
 # What nothing replaces yet: a proposal for each
 
-Numbers `G…` are those of [CLASSIFIER_REMOVAL.md](CLASSIFIER_REMOVAL.md). **A proposal; the owner decides.**
+Numbers `G…` are those of [CLASSIFIER_REMOVAL.md](CLASSIFIER_REMOVAL.md). **Decided by the owner on 29 December 2026: every row is accepted as proposed, except G28**, which was
+changed from «remove» to one line of the agent's prompt.
 
 - **tool**: the agent gets a tool, a field or an operation; the model reads the words, code writes;
 - **code**: done with no model call;
@@ -59,7 +60,7 @@ The old way stays until a row is decided and done.
 
 | # | What | Proposal | Why |
 |---|---|---|---|
-| G28 | typos fixed in titles | **remove** | the model reads misspelt words; a title keeps her spelling and a call is saved |
+| G28 | typos fixed in titles | **prompt** (not «remove») | no separate call: one line says to write a title without plain typos, leaving names, brands and her own words; her full text stays where it is kept |
 | G34 | the quoted text of a reply to a bot message | **code** | it goes into the thought as data |
 | G35 | collecting messages for the eval | **code** | the inbox calls the same capture, off unless enabled |
 
