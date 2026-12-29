@@ -904,6 +904,16 @@ _NOT_PLAIN_MONEY = re.compile(
 ARCANA_KEYWORDS_RE = re.compile("|".join(map(re.escape, ARCANA_KEYWORDS)), re.I)
 
 
+def buys_with_price(text: str) -> bool:
+    """«Купить тушь 800р»: a purchase still to make, its sum a planned price and no spending."""
+    t = text or ""
+    if not _LIST_BUY_RE.search(t) or _NOT_PLAIN_MONEY.search(t) or has_past_form(t) or _done_signal(t) \
+            or _starts_with_change(t):
+        return False
+    return not any(r.search(t) for r in (_THEY_OWE_CMD_RE, _DEBT_CMD_RE, _GOAL_CMD_RE, _LIMIT_OVERRIDE_RE,
+                                         _ONE_TIME_EXPENSE_RE, _BUDGET_RE, _LIST_DONE_RE, _LIST_SUM_RE, *_CHANGE_CMDS))
+
+
 def plain_money(text: str) -> bool:
     """An expense or an income with its sum: no debt, limit, goal, cushion or budget in it, and no word about practice."""
     t = text or ""

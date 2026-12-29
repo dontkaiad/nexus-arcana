@@ -290,3 +290,11 @@ def _migration():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+async def test_the_agent_says_the_price_and_the_group_of_a_care_thing(fake, monkeypatch):
+    monkeypatch.setattr(act.agent_repo, "add_write", AsyncMock())
+    ctx = act.Ctx(OWNER, 1, 1, 1, "купить в косметичку крем 800", [], 3)
+    ctx.categories = {"крем": categories.CARE}
+    said = await act.add_to_list(ctx, {"list": "buy", "items": [{"name": "крем", "group": "косметичка", "price": 800}]})
+    assert said == "<b>крем (800₽, косметичка)</b>\nв вишлист Ателье" and _open() == []

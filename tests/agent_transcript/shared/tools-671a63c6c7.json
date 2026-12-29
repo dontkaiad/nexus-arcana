@@ -1,0 +1,421 @@
+[
+ {
+  "name": "look",
+  "description": "Открыть место из карты.",
+  "strict": true,
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "place": {
+     "type": "string",
+     "enum": [
+      "tasks",
+      "purchases",
+      "inventory",
+      "notes",
+      "words",
+      "memory",
+      "people",
+      "cats",
+      "limits",
+      "talk",
+      "atelier",
+      "booking",
+      "arcana"
+     ]
+    },
+    "shelf": {
+     "type": "string"
+    },
+    "about": {
+     "type": "string"
+    },
+    "query": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "place"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "look_client",
+  "description": "Человек как клиент в Аркане: только если спрошено.",
+  "strict": true,
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "name": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "name"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "add_task",
+  "description": "Сказано сделать, есть «надо» или срок. *_words — её слова о времени.",
+  "strict": true,
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "title": {
+     "type": "string"
+    },
+    "when_words": {
+     "type": "string"
+    },
+    "remind_words": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "title"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "add_note",
+  "description": "Мысль, идея, вещь без «сделать»; to: arcana — магия, atelier — одежда, уход.",
+  "strict": true,
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "text": {
+     "type": "string"
+    },
+    "to": {
+     "type": "string",
+     "enum": [
+      "notes",
+      "arcana",
+      "atelier"
+     ]
+    }
+   },
+   "required": [
+    "text",
+    "to"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "add_to_list",
+  "description": "buy — сказано купить; have — уже есть. group и price (цена покупки, не трата) — из её слов.",
+  "strict": true,
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "list": {
+     "type": "string",
+     "enum": [
+      "buy",
+      "have"
+     ]
+    },
+    "items": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "name"
+      ],
+      "properties": {
+       "name": {
+        "type": "string"
+       },
+       "quantity": {
+        "type": "number"
+       },
+       "group": {
+        "type": "string"
+       },
+       "price": {
+        "type": "number"
+       }
+      }
+     }
+    }
+   },
+   "required": [
+    "list",
+    "items"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "remember",
+  "description": "Вкус, привычка, событие её, кота, человека: не заметка.",
+  "strict": true,
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "about": {
+     "type": "string"
+    },
+    "fact": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "about",
+    "fact"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "answer",
+  "description": "Ответ по найденному.",
+  "strict": true,
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "text": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "text"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "change",
+  "description": "Уже записанное: сделано, перенести, отменить, переименовать, метка, удалить. which и when_words — её слова.",
+  "strict": true,
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "what": {
+     "type": "string",
+     "enum": [
+      "task",
+      "buy",
+      "have",
+      "note"
+     ]
+    },
+    "op": {
+     "type": "string",
+     "enum": [
+      "done",
+      "move",
+      "cancel",
+      "rename",
+      "tag",
+      "delete"
+     ]
+    },
+    "which": {
+     "type": "string"
+    },
+    "when_words": {
+     "type": "string"
+    },
+    "new_title": {
+     "type": "string"
+    },
+    "section": {
+     "type": "string"
+    },
+    "priority": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "what",
+    "op",
+    "which"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "memory_change",
+  "description": "Факт из памяти: забыть или исправить. which — её слова о нём.",
+  "strict": true,
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "op": {
+     "type": "string",
+     "enum": [
+      "forget",
+      "fix"
+     ]
+    },
+    "which": {
+     "type": "string"
+    },
+    "new_fact": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "op",
+    "which"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "set_zone",
+  "description": "Она сказала, в каком городе или часовом поясе она теперь.",
+  "strict": true,
+  "input_schema": {
+   "type": "object",
+   "properties": {},
+   "required": [],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "money",
+  "description": "Трата или доход с суммой. what — на что её словами; сумму не называй.",
+  "strict": true,
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "type": {
+     "type": "string",
+     "enum": [
+      "expense",
+      "income"
+     ]
+    },
+    "what": {
+     "type": "string"
+    },
+    "category": {
+     "type": "string",
+     "enum": [
+      "🐾 Коты",
+      "🏠 Жильё",
+      "🚬 Привычки",
+      "🍜 Продукты",
+      "🍱 Кафе/Доставка",
+      "🚕 Транспорт",
+      "💅 Бьюти",
+      "👗 Гардероб",
+      "💻 Подписки",
+      "🏥 Здоровье",
+      "📚 Хобби/Учеба",
+      "💳 Прочее",
+      "💰 Зарплата",
+      "💼 Фриланс",
+      "🎁 Подарок",
+      "💵 Возврат/кэшбэк",
+      "💱 Продажа"
+     ]
+    }
+   },
+   "required": [
+    "type",
+    "what"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "ledger",
+  "description": "Долг, «мне должны», цель, подушка. name — имя или цель её словами; сумму не называй.",
+  "strict": true,
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "action": {
+     "type": "string",
+     "enum": [
+      "debt_new",
+      "debt_pay",
+      "debt_close",
+      "owed_new",
+      "owed_return",
+      "owed_close",
+      "goal_new",
+      "goal_save",
+      "goal_done",
+      "goal_drop",
+      "cushion_add",
+      "cushion_target"
+     ]
+    },
+    "name": {
+     "type": "string"
+    },
+    "deadline_words": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "action",
+    "name"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "plan",
+  "description": "Лимит категории в месяц или разовый расход. name — на что её словами; сумму не называй.",
+  "strict": true,
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "action": {
+     "type": "string",
+     "enum": [
+      "limit",
+      "one_off"
+     ]
+    },
+    "name": {
+     "type": "string"
+    },
+    "category": {
+     "type": "string",
+     "enum": [
+      "🐾 Коты",
+      "🏠 Жильё",
+      "🚬 Привычки",
+      "🍜 Продукты",
+      "🍱 Кафе/Доставка",
+      "🚕 Транспорт",
+      "💅 Бьюти",
+      "👗 Гардероб",
+      "💻 Подписки",
+      "🏥 Здоровье",
+      "📚 Хобби/Учеба",
+      "💳 Прочее"
+     ]
+    }
+   },
+   "required": [
+    "action",
+    "name"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "leave_to_old",
+  "description": "Бюджет, написать людям, приветствие, спасибо, болтовня.",
+  "strict": true,
+  "input_schema": {
+   "type": "object",
+   "properties": {},
+   "required": [],
+   "additionalProperties": false
+  }
+ }
+]

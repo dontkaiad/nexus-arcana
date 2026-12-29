@@ -36,7 +36,7 @@ def switched_on(kind: str) -> bool:
 
 def all_tools() -> List[Dict[str, Any]]:
     item = {"type": "object", "additionalProperties": False, "required": ["name"],
-            "properties": {"name": S, "quantity": {"type": "number"}}}
+            "properties": {"name": S, "quantity": {"type": "number"}, "group": S, "price": {"type": "number"}}}
     out = [
         _tool("look", "Открыть место из карты.", ["place"],
               place=_enum(p.code for p in module_map.places() if p.open), shelf=S, about=S, query=S),
@@ -45,7 +45,8 @@ def all_tools() -> List[Dict[str, Any]]:
               title=S, when_words=S, remind_words=S),
         _tool("add_note", "Мысль, идея, вещь без «сделать»; to: arcana — магия, atelier — одежда, уход.", ["text", "to"],
               text=S, to=_enum(NOTE_TO)),
-        _tool("add_to_list", "buy — сказано купить; have — уже есть.", ["list", "items"],
+        _tool("add_to_list", "buy — сказано купить; have — уже есть. group и price (цена покупки, не трата) — из её слов.",
+              ["list", "items"],
               list=_enum(("buy", "have")), items={"type": "array", "items": item}),
         _tool("remember", "Вкус, привычка, событие её, кота, человека: не заметка.", ["about", "fact"], about=S, fact=S),
         _tool("ask", "Один вопрос, 2–4 варианта.", ["question", "options"], question=S,

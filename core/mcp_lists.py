@@ -24,6 +24,7 @@ from core.repos import pg_nexus_lists_mcp_repo as repo
 WRITE_LIMIT_PER_DAY = 50
 UNDO_LIMIT_PER_DAY = 50
 ITEMS_MAX = 30
+PRICE_MAX = 10_000_000
 READ_LIMIT_MAX = 300
 UNDO_CALLBACK = "mcp_lists_undo:"
 DEFAULT_CATEGORY = "💳 Прочее"
@@ -104,8 +105,11 @@ def _clean_shop_item(raw: Dict[str, Any]) -> Dict[str, Any]:
     priority = raw.get("priority")
     if priority is not None and priority not in PRIORITIES:
         raise McpMemoryError(422, "bad_priority", f"priority is one of: {', '.join(PRIORITIES)}")
+    price = raw.get("price_plan")
+    if price is not None and not (0 < float(price) <= PRICE_MAX):
+        raise McpMemoryError(422, "bad_price", f"price_plan is above 0 and at most {PRICE_MAX}")
     return {"name": name, "category": category, "quantity": quantity, "note": line(raw.get("note"), "note"),
-            "priority": priority}
+            "priority": priority, "group": line(raw.get("group"), "group"), "price_plan": price}
 
 
 def list_shopping(user_id: str, query: Optional[str] = None, limit: int = 200) -> Dict[str, Any]:

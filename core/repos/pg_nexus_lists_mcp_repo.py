@@ -164,9 +164,18 @@ def shopping(user_id: str, query: Optional[str] = None, limit: int = 200) -> Lis
         return out
 
 
+def _group_spelling(c, user_id: str, group: str) -> str:
+    """A group she already has keeps its spelling: «Косметичка» and «косметичка» are one."""
+    if not group:
+        return ""
+    known = c.execute(select(t.c.group_name).where(*_shop_open(user_id), func.lower(t.c.group_name) == _key(group))
+                      .order_by(t.c.id.desc()).limit(1)).scalar_one_or_none()
+    return known or group
+
+
 def add_shopping(user_id: str, items: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """New shopping rows from clean values (name, category, quantity, note, priority); the same answer and journal as
-    `add_inventory`. A name already on the open list is skipped."""
+    """New shopping rows from clean values (name, category, quantity, note, priority, group, price_plan); the same answer
+    and journal as `add_inventory`. A name already on the open list is skipped."""
     with get_engine().begin() as c:
         have = {_key(n) for n in c.execute(select(t.c.name).where(*_shop_open(user_id))).scalars()}
         added: List[Dict[str, Any]] = []
@@ -181,6 +190,7 @@ def add_shopping(user_id: str, items: List[Dict[str, Any]]) -> Dict[str, Any]:
                 user_id=user_id, list_type=SHOPPING, status=NEW_STATUS, name=item["name"],
                 category=item.get("category") or "", quantity=item.get("quantity"), note=item.get("note") or "",
                 priority=item.get("priority") or "",
+                group_name=_group_spelling(c, user_id, item.get("group") or ""), price_plan=item.get("price_plan"),
             ).returning(t.c.id, t.c.name)).one()
             added.append({"id": int(row.id), "name": row.name})
         write_id = None

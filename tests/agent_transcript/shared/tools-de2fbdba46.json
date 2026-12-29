@@ -1,0 +1,228 @@
+[
+ {
+  "name": "look",
+  "description": "Открыть место из карты.",
+  "strict": true,
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "place": {
+     "type": "string",
+     "enum": [
+      "tasks",
+      "purchases",
+      "inventory",
+      "notes",
+      "words",
+      "memory",
+      "people",
+      "cats",
+      "limits",
+      "talk",
+      "atelier",
+      "booking",
+      "arcana"
+     ]
+    },
+    "shelf": {
+     "type": "string"
+    },
+    "about": {
+     "type": "string"
+    },
+    "query": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "place"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "look_client",
+  "description": "Человек как клиент в Аркане: только если спрошено.",
+  "strict": true,
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "name": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "name"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "add_task",
+  "description": "Сказано сделать, есть «надо» или срок. *_words — её слова о времени.",
+  "strict": true,
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "title": {
+     "type": "string"
+    },
+    "when_words": {
+     "type": "string"
+    },
+    "remind_words": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "title"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "add_note",
+  "description": "Мысль, идея, вещь без «сделать»; to: arcana — магия, atelier — одежда, уход.",
+  "strict": true,
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "text": {
+     "type": "string"
+    },
+    "to": {
+     "type": "string",
+     "enum": [
+      "notes",
+      "arcana",
+      "atelier"
+     ]
+    }
+   },
+   "required": [
+    "text",
+    "to"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "add_to_list",
+  "description": "buy — сказано купить; have — уже есть. group и price (цена покупки, не трата) — из её слов.",
+  "strict": true,
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "list": {
+     "type": "string",
+     "enum": [
+      "buy",
+      "have"
+     ]
+    },
+    "items": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "name"
+      ],
+      "properties": {
+       "name": {
+        "type": "string"
+       },
+       "quantity": {
+        "type": "number"
+       },
+       "group": {
+        "type": "string"
+       },
+       "price": {
+        "type": "number"
+       }
+      }
+     }
+    }
+   },
+   "required": [
+    "list",
+    "items"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "remember",
+  "description": "Вкус, привычка, событие её, кота, человека: не заметка.",
+  "strict": true,
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "about": {
+     "type": "string"
+    },
+    "fact": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "about",
+    "fact"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "ask",
+  "description": "Один вопрос, 2–4 варианта.",
+  "strict": true,
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "question": {
+     "type": "string"
+    },
+    "options": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    }
+   },
+   "required": [
+    "question",
+    "options"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "answer",
+  "description": "Ответ по найденному.",
+  "strict": true,
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "text": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "text"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "leave_to_old",
+  "description": "Деньги, изменить, написать людям, приветствие, спасибо, болтовня.",
+  "strict": true,
+  "input_schema": {
+   "type": "object",
+   "properties": {},
+   "required": [],
+   "additionalProperties": false
+  }
+ }
+]
