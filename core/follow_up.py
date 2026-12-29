@@ -354,9 +354,10 @@ def _rezone(thread: dict, tz_offset: int) -> None:
     shift = tz_offset - thread["tz"]
     if not shift:
         return
-    if "T" in thread["anchor"] and not thread["recurring"]:  # серия живёт по местным часам: её стена не двигается
-        moved = datetime.fromisoformat(thread["anchor"][:16]) + timedelta(hours=shift)
-        thread["anchor"] = moved.strftime("%Y-%m-%dT%H:%M")
+    for key in ("anchor", "due"):
+        if "T" in (thread.get(key) or "") and not thread["recurring"]:  # серия живёт по местным часам: её стена не двигается
+            moved = datetime.fromisoformat(thread[key][:16]) + timedelta(hours=shift)
+            thread[key] = moved.strftime("%Y-%m-%dT%H:%M")
     zone = timezone(timedelta(hours=tz_offset))
     for key in ("first", "last"):
         thread[key] = datetime.fromisoformat(thread[key]).astimezone(zone).isoformat()
@@ -366,6 +367,22 @@ def _rezone(thread: dict, tz_offset: int) -> None:
 
 def _now(tz_offset: int, now: Optional[datetime] = None) -> datetime:
     return (now or datetime.now(timezone.utc)).astimezone(timezone(timedelta(hours=tz_offset)))
+
+
+async def _due_now(ad, item_id: str, tz_offset: int) -> Optional[str]:
+    """The deadline a thing has when it rings: a reminder is wiped once sent, so a later move shows only here."""
+    try:
+        raw = await ad.get(str(item_id))
+        return ad.to_item(raw, tz_offset).deadline_wall if raw is not None else None
+    except Exception as e:  # noqa: BLE001 — the ring itself matters more
+        logger.warning("due not read: %s", type(e).__name__)
+        return None
+
+
+def _goes_on(item, at: datetime) -> bool:
+    """She is at it: the thing has begun and its length is not over. It is asked about at its end."""
+    start, now_wall = item.deadline_wall, at.strftime("%Y-%m-%dT%H:%M")
+    return bool(item.duration_min) and "T" in start and start[:16] <= now_wall < _ping_wall(item)
 
 
 async def ring(flow, *, item_id: str, title: str, anchor: str, deadline: bool, targets: list, tz_offset: int,
@@ -391,6 +408,7 @@ async def ring(flow, *, item_id: str, title: str, anchor: str, deadline: bool, t
     if first is HELD and deadline:
         await ad.forget_fired(str(item_id))
     put_thread(name, {
+        "due": await _due_now(ad, item_id, tz_offset),
         "id": str(item_id), "title": title, "targets": list(targets), "tz": tz_offset, "card_id": card["card_id"],
         "anchor": anchor, "deadline": deadline, "recurring": recurring, "meeting": rules.is_meeting(title),
         "phase": "open", "day": today, "rings": (old["rings"] + 1) if same_day else 1,
@@ -525,6 +543,11 @@ async def tick(flow, now: Optional[datetime] = None) -> None:
                 # перенесли в другом месте — это и есть ответ
                 await _close(flow, t, f"⏰ {shown} — перенесено на {rules.when_words(current, at.date())}", "elsewhere")
                 continue
+            due_wall = item.deadline_wall
+            if (not current and not t["deadline"] and t.get("due") and due_wall and not _same_wall(due_wall, t["due"])
+                    and due_wall[:16] > at.strftime("%Y-%m-%dT%H:%M")):
+                await _close(flow, t, f"⏰ {shown} — перенесено на {rules.when_words(due_wall, at.date())}", "elsewhere")
+                continue
             if at - datetime.fromisoformat(t["last"]) > timedelta(days=_STALE_DAYS):
                 # забываем — и кнопки снимаем, иначе они потом врут «уже закрыто»
                 await _close(flow, t, f"🕸 {shown} — без ответа неделю, осталось в списке", "stale")
@@ -547,6 +570,8 @@ async def tick(flow, now: Optional[datetime] = None) -> None:
             # встреча с временем впереди ещё не состоялась: ни «Состоялось?», ни итога дня
             if t["meeting"] and not t["deadline"] and item.deadline_wall[:16] > at.strftime("%Y-%m-%dT%H:%M"):
                 action = "wait" if action in ("ask_happened", "end_day") else action
+            if not t["deadline"] and not t["meeting"] and _goes_on(item, at):
+                continue
             key = tuple(t["targets"])
             if action == "end_day":
                 await _end_day(flow, t, item, at)

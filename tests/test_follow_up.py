@@ -35,9 +35,9 @@ class Store(ReminderAdapter):
         self.asked_time: list = []
         self.booked: set = set()
 
-    def add(self, item_id, title, reminder="", deadline="", repeat="Нет"):
+    def add(self, item_id, title, reminder="", deadline="", repeat="Нет", duration=None):
         self.items[item_id] = dict(id=item_id, title=title, reminder=reminder, deadline=deadline, repeat=repeat,
-                                   status="open")
+                                   status="open", duration=duration)
 
     async def get(self, item_id):
         row = self.items.get(item_id)
@@ -48,7 +48,7 @@ class Store(ReminderAdapter):
 
     def to_item(self, raw, tz_offset):
         return ReminderItem(id=raw.id, title=raw.title, repeat=raw.repeat, reminder_wall=raw.reminder,
-                            deadline_wall=raw.deadline, raw=raw)
+                            deadline_wall=raw.deadline, duration_min=raw.duration, raw=raw)
 
     async def complete(self, item_id, title, **kw):
         self.items[item_id]["status"] = "done"
@@ -160,6 +160,35 @@ async def test_several_unanswered_become_one_message_with_own_buttons(world):
     await world.press("done", "1", at(19, 13, 31))
     assert "✅ полить цветы — сделано" in world.chat.texts()[0] and "• оплатить интернет" in world.chat.texts()[0]
     assert world.chat.buttons() == [["✅ оплатить интернет", "❌ Не сделала"]]
+
+
+async def test_a_task_moved_after_its_ring_is_not_asked_about_at_the_old_hour(world):
+    """The reminder is wiped once it is sent, so only the new deadline tells that she has moved the thing."""
+    world.store.add("1", "полить цветы", reminder=wall(at(19, 12)), deadline=wall(at(19, 14)))
+    await world.ring("1", at(19, 12))
+    world.store.items["1"].update(reminder="", deadline=wall(at(19, 18, 30)))
+    await world.tick(at(19, 13, 5))
+    assert world.chat.rings == 1 and follow_up.threads("fake") == []
+    assert world.chat.texts() == ["⏰ полить цветы — перенесено на сегодня в 18:30"]
+
+
+async def test_a_task_that_was_not_moved_is_asked_again(world):
+    world.store.add("1", "полить цветы", reminder=wall(at(19, 12)), deadline=wall(at(19, 14)))
+    await world.ring("1", at(19, 12))
+    world.store.items["1"]["reminder"] = ""
+    await world.tick(at(19, 13, 5))
+    assert world.chat.rings == 2
+
+
+async def test_a_long_task_is_asked_about_when_it_is_over(world):
+    world.store.add("1", "разобрать полку", reminder=wall(at(19, 12)), deadline=wall(at(19, 12)), duration=240)
+    await world.ring("1", at(19, 12))
+    world.store.items["1"]["reminder"] = ""
+    for hour in (13, 14, 15):
+        await world.tick(at(19, hour, 30))
+    assert world.chat.rings == 1
+    await world.tick(at(19, 16, 1))
+    assert world.chat.rings == 2
 
 
 async def test_quiet_at_night(world):
