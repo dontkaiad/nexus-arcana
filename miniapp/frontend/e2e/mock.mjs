@@ -261,6 +261,5 @@ export async function mockApi(page, data = makeData(), rules = {}, { twins = fal
     return method === 'GET' ? route.fulfill({ status: 404, json: {} }) : json({ ok: true })
   })
   await page.route(/telegram\.org/, (r) => r.fulfill({ body: '', contentType: 'application/javascript' }))
-  await page.addInitScript(() => sessionStorage.setItem('hl_login_attempt', '1'))
   return { calls, data }
 }

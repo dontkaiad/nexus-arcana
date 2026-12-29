@@ -708,3 +708,15 @@ test('the sections that do not stand at once open in their own row', async ({ pa
   await expect.poll(() => posted(api, '/api/tasks/3/cat').length + posted(api, '/api/tasks/3/edit').length).toBe(1)
   expect(api.errors).toEqual([])
 })
+
+test('a new tab of a browser that is signed in opens the page, one that is not goes to the login', async ({ page }) => {
+  await page.route('https://login.heylark.dev/**', (r) => r.fulfill({ contentType: 'text/html', body: 'вход' }))
+  const visits = []
+  page.on('framenavigated', (f) => visits.push(f.url()))
+  await open(page)
+  await expect(page.locator('.app-header')).toBeVisible()
+  expect(visits.filter((u) => u.includes('login.heylark.dev'))).toEqual([])
+  await page.route('**/api/**', (r) => r.fulfill({ status: 401, json: {} }))
+  await page.goto('/nexus')
+  await expect(page).toHaveURL(/login\.heylark\.dev\/\?next=.*nexus/)
+})
