@@ -391,7 +391,7 @@
  },
  {
   "name": "plan",
-  "description": "Лимит категории в месяц или разовый расход. name — на что её словами; сумму не называй.",
+  "description": "Лимит категории, разовый расход, постоянный расход каждый месяц (fixed_set — добавить или изменить, fixed_off — убрать). name — на что её словами; сумму не называй.",
   "strict": true,
   "input_schema": {
    "type": "object",
@@ -400,7 +400,9 @@
      "type": "string",
      "enum": [
       "limit",
-      "one_off"
+      "one_off",
+      "fixed_set",
+      "fixed_off"
      ]
     },
     "name": {

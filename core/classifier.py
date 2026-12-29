@@ -17,6 +17,7 @@ from core.error_log import log_error
 from core.lists_parser import extract_price_inline
 from core.verb_tense import has_must_word, has_past_form, verb_forms
 from core.repos.finance_repo import _repo as _fin_repo
+from core.budget_lines import fixed_line, fixed_part
 from core.config import ARCANA_KEYWORDS, EXPENSE_CATEGORIES
 from core.list_classifier import (
     _LIST_BUY_RE, _LIST_CHECK_RE, _SUBTASK_RE, _LIST_INV_ADD_RE,
@@ -917,7 +918,7 @@ def buys_with_price(text: str) -> bool:
 def plain_money(text: str) -> bool:
     """An expense or an income with its sum: no debt, limit, goal, cushion or budget in it, and no word about practice."""
     t = text or ""
-    if _NOT_PLAIN_MONEY.search(t) or ARCANA_KEYWORDS_RE.search(t) or _is_practice_income(t, ""):
+    if fixed_line(t) or _NOT_PLAIN_MONEY.search(t) or ARCANA_KEYWORDS_RE.search(t) or _is_practice_income(t, ""):
         return False
     if any(r.search(t) for r in (_THEY_OWE_CMD_RE, _DEBT_CMD_RE, _GOAL_CMD_RE, _LIMIT_OVERRIDE_RE, _ONE_TIME_EXPENSE_RE,
                                  _BUDGET_RE, _LIST_DONE_RE, _LIST_SUM_RE, *_CHANGE_CMDS)) or _starts_with_change(t):
@@ -1350,6 +1351,12 @@ async def process_item(data: Dict[str, Any], original_text: str, msg, clarify: d
     """Обработка классифицированного элемента."""
     kind = data.get("type", "unknown")
     logger.info("process_item: type=%r data=%s", kind, memory_secrets.hide(data))
+
+    # a fixed line of the budget is never written as one spending, whatever the model called it
+    part = fixed_part(original_text, data.get("amount") or 0,
+                      str(data.get("title") or data.get("description") or "")) if kind in ("expense", "one_time_expense") else ""
+    if part:                                             # only its own part: the other sums of the message stay
+        kind, data = "memory_save", {"type": "memory_save", "text": part}
 
     # EDIT RECORD
     if kind == "edit_record":

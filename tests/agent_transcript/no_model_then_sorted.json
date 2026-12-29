@@ -16,7 +16,7 @@
      "tool_choice": {
       "type": "any"
      },
-     "tools": "shared/tools-4e5e879ec6.json",
+     "tools": "shared/tools-9bd40036a7.json",
      "thinking": {
       "type": "disabled"
      }
@@ -34,7 +34,7 @@
      "tool_choice": {
       "type": "any"
      },
-     "tools": "shared/tools-4e5e879ec6.json",
+     "tools": "shared/tools-9bd40036a7.json",
      "thinking": {
       "type": "disabled"
      }
@@ -52,7 +52,7 @@
      "tool_choice": {
       "type": "any"
      },
-     "tools": "shared/tools-4e5e879ec6.json",
+     "tools": "shared/tools-9bd40036a7.json",
      "thinking": {
       "type": "disabled"
      }
@@ -157,7 +157,7 @@
      "tool_choice": {
       "type": "any"
      },
-     "tools": "shared/tools-4e5e879ec6.json",
+     "tools": "shared/tools-9bd40036a7.json",
      "thinking": {
       "type": "disabled"
      }
@@ -369,7 +369,7 @@
      "tool_choice": {
       "type": "any"
      },
-     "tools": "shared/tools-4e5e879ec6.json",
+     "tools": "shared/tools-9bd40036a7.json",
      "thinking": {
       "type": "disabled"
      }
