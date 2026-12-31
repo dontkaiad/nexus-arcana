@@ -153,10 +153,52 @@ async def test_of_namesakes_a_note_keeps_the_name(world, people):  # noqa: F811
     assert _notes() == []
 
 
-async def test_an_unknown_name_is_kept_in_the_note_and_said(world, people):  # noqa: F811
+def _cards():
+    return [r.name for r in _sql("SELECT name FROM people WHERE user_id = :u AND status <> 'rejected' AND NOT is_self "
+                                 "ORDER BY id", u=U)]
+
+
+async def test_an_unknown_name_is_asked_about_and_nothing_is_made_without_her(world, people):  # noqa: F811
+    from nexus.repos import agent_repo
     said, _ = await people("Незнакомыч любит шахматы", ("Незнакомыч", "любит шахматы"))
-    assert "такой карточки нет" in said[0] and _notes() == ["Незнакомыч: любит шахматы"] and _facts() == []
-    assert "<i>" not in said[0]                                      # nothing says it was remembered
+    assert "Создать карточку?" in said[0] and {"Создать карточку", "Записать заметкой"} <= set(world.buttons())
+    assert "Незнакомыч" not in _cards() and _facts() == [] and _notes() == []
+    assert await agent_repo.unsorted(U) == ["Незнакомыч любит шахматы"]          # unanswered: the words are in the pile
+
+
+async def test_the_button_makes_the_card_and_the_fact_and_the_undo_takes_both(world, people):  # noqa: F811
+    _, model = await people("Незнакомыч любит шахматы и туман", ("Незнакомыч", "любит шахматы"), ("Незнакомыч", "любит туман"))
+    await world.press(world.buttons()["Создать карточку"])
+    assert _cards().count("Незнакомыч") == 1 and len([r for r in model.requests if r.get("tools")]) == 1   # no new plan
+    assert [(f[0], f[2]) for f in _facts()] == [("любит шахматы", "Незнакомыч"), ("любит туман", "Незнакомыч")]
+    await world.press(world.buttons()["↩️ Вернуть"])
+    assert _facts() == [] and "Незнакомыч" not in _cards()
+
+
+async def test_a_card_with_something_else_on_it_stays(world, people):  # noqa: F811
+    from core import mcp_memory
+    from core.memory_map import scope
+    await people("Незнакомыч любит шахматы", ("Незнакомыч", "любит шахматы"))
+    await world.press(world.buttons()["Создать карточку"])
+    under = world.buttons()["↩️ Вернуть"]
+    await mcp_memory.remember(U, fact="коллекционирует значки", about="Незнакомыч", scope=scope())
+    await world.press(under)
+    assert "Незнакомыч" in _cards() and [f[0] for f in _facts()] == ["коллекционирует значки"]
+    assert "уже есть другое" in world.texts()[-1]
+
+
+async def test_a_note_instead_of_a_card_keeps_the_name(world, people):  # noqa: F811
+    await people("Незнакомыч любит шахматы", ("Незнакомыч", "любит шахматы"))
+    await world.press(world.buttons()["Записать заметкой"])
+    assert _notes() == ["Незнакомыч: любит шахматы"] and "Незнакомыч" not in _cards()
+
+
+@pytest.mark.parametrize("asked", ["Вымышлянна", "Вымышляна Придуманная"])
+async def test_a_close_name_is_the_first_button_and_takes_the_fact(world, people, asked):  # noqa: F811
+    await people(f"{asked} любит шахматы", (asked, "любит шахматы"))
+    assert list(world.buttons())[:2] == ["Вымышляна", "Создать карточку"]
+    await world.press(world.buttons()["Вымышляна"])
+    assert [(f[0], f[2]) for f in _facts()] == [("любит шахматы", "Вымышляна")] and _cards().count("Вымышляна") == 1
 
 
 async def test_two_facts_of_one_message_both_go_back(world, people):  # noqa: F811

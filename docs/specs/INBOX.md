@@ -91,7 +91,8 @@ number of calls, tokens and the price. The state stays `new`; nothing else is wr
 | the wrong keyboard layout is read as meant, around the addresses | `live._as_meant` |
 | a place gives everything it holds, a thing a line, and says «показано N из M» when it does not fit; the days of a question are counted by code from her words, on her clock | `module_map.Listing`, `core/asked_period.py` |
 | a fact that changed an older one shows what it said; a fact Memory finds similar is asked about, «Объединить / Оставить отдельно», in its own message | `act.remember`, `live._ask_about_facts` |
-| a fact about a name several cards answer to is asked about by a button for each card or «Записать заметкой», done without a model; a name with no card is kept as a note with the name in it | `act.remember`, `live._chosen` |
+| a fact about a name several cards answer to is asked about by a button for each card or «Записать заметкой», done without a model | `act.Whom`, `live._chosen` |
+| a fact about a name no card has: «Создать карточку?», a close name first; the card is made only by her press, and «Вернуть» takes it away while nothing else stands on it. Until she answers the thought is in `/unsorted` | `act.new_card`, `pg_people_repo.drop_if_empty` |
 | a message with a password is read by no model and written nowhere; she is told | `live._without_secrets` |
 | `/unsorted` shows the pile | `nexus/handlers/agent_ui.py` |
 | a repeated link and a closed bare link are handled by code | `live.work` |

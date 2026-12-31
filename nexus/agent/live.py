@@ -427,7 +427,7 @@ async def _finish(msg, user_id: str, thought, ctx: act.Ctx, result: Dict[str, An
             if not line.startswith(act.NOT_IN_MEMORY):                  # no «учту» under what was not remembered
                 kinds_written.append(_REMARK_ON.get(a["tool"], ""))
     if ctx.whom:
-        ask, choices = ctx.whom
+        ask, choices = ctx.whom.question()
         if question:                                                    # one question per reply: the fact waits as a note
             lines.append(await act.do(ctx, "add_note", {"text": choices[act.AS_NOTE]["text"]}))
         else:
@@ -665,8 +665,12 @@ async def _chosen(msg, user_id: str, thought, choice: str) -> bool:
     ctx = await _context(msg, user_id, thought)
     lines: List[str] = [] if todo else ["Ничего не менял."]
     result, question = {"mode": "live"}, None
-    if todo and todo["what"] in ("fact", "fact_note"):
-        lines.append(await act.do(ctx, "remember" if todo["what"] == "fact" else "add_note", todo))
+    if todo and todo["what"] == "fact":
+        lines += [await act.do(ctx, "remember", {**todo, "fact": f}) for f in todo["facts"]]
+    elif todo and todo["what"] == "card":
+        lines += await act.new_card(ctx, todo)
+    elif todo and todo["what"] == "fact_note":
+        lines.append(await act.do(ctx, "add_note", todo))
     elif todo:
         if todo["what"] == "money":
             doing = money.run(ctx, msg, todo)
