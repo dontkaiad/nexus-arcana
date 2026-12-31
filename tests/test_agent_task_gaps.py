@@ -96,3 +96,56 @@ async def test_the_length_of_an_old_task_is_changed_and_returned(world, tasks): 
     assert _tasks()[0][1] == 120, (world.old, [dict(r.result or {}) for r in _sql("SELECT result FROM inbox_thoughts WHERE user_id = :u", u=U)])
     await world.press(world.buttons()["↩️ Вернуть"])
     assert _tasks()[0][1] is None
+
+
+# ── a task that is already there (#817) ──────────────────────────────────────
+
+@pytest.mark.parametrize("first, second, same", [
+    ("полить фикус", "фикус полить", True), ("купить лампочки", "купить лампочку", True),
+    ("помыть окна", "помыть окно", True), ("разобрать антресоль", "разобрать антресоли", True),
+    ("позвонить соседу", "позвонить соседу", True), ("полить фикус", "полить кактус", False),
+    ("купить корм", "купить корм рыбкам", False), ("помыть окна", "помыть пол", False),
+    ("записаться к врачу", "записаться к ветеринару", False), ("уборка", "уборка в гараже", False),
+    ("убрать балкон", "убрать подвал", False), ("подстричь кота", "покормить кота", False)])
+def test_what_counts_as_the_same_task(first, second, same):
+    assert (act._words(first) == act._words(second)) is same
+
+
+async def _add(tasks, title, when=""):
+    more = {"when_words": when} if when else {}
+    return await tasks(f"{title} {when}".strip(), use("add_task", title=title, **more))
+
+
+@pytest.mark.parametrize("when", ["", "завтра"])
+async def test_the_same_task_is_not_written_twice(world, tasks, when):  # noqa: F811
+    await _add(tasks, "полить фикус", when)
+    said = await _add(tasks, "полить фикус", when)
+    assert "Уже есть" in said[0] and len(_tasks()) == 1
+
+
+@pytest.mark.parametrize("button, count", [("Перенести то", 1), ("Записать второе", 2), ("Не записывать", 1)])
+async def test_the_same_task_with_another_day_is_asked_about(world, tasks, button, count):  # noqa: F811
+    await _add(tasks, "полить фикус", "завтра")
+    before = _sql("SELECT deadline FROM tasks WHERE user_id = :u", u=U)[0].deadline
+    said = await _add(tasks, "полить фикус", "послезавтра")
+    assert "уже есть" in said[0] and len(_tasks()) == 1
+    await world.press(world.buttons()[button])
+    after = _sql("SELECT deadline FROM tasks WHERE user_id = :u ORDER BY id", u=U)
+    assert len(after) == count and (after[0].deadline != before) is (button == "Перенести то")
+
+
+async def test_a_repeating_task_and_a_one_time_one_stay_apart(world, tasks):  # noqa: F811
+    await tasks("поливать фикус каждый день в 10", use("add_task", title="полить фикус", when_words="каждый день в 10"))
+    await _add(tasks, "полить фикус", "завтра")
+    assert len(_tasks()) == 2
+
+
+async def test_a_failed_check_loses_nothing(world, tasks, monkeypatch):  # noqa: F811
+    await _add(tasks, "полить фикус")
+
+    async def broken(user_id):
+        raise RuntimeError("x")
+
+    monkeypatch.setattr(act.deeds, "open_tasks", broken)
+    await _add(tasks, "полить фикус")
+    assert len(_tasks()) == 2

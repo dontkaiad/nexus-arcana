@@ -118,6 +118,43 @@ async def add_note(ctx: Ctx, text: str, to: str = "notes", *, whole: bool = True
     return record_card(title, where if to in NOTE_TAGS else f"{where}: {', '.join(plain(t) for t in tags)}")
 
 
+@dataclass
+class Twin:
+    """The same task is already open with another time: she says whether to move it or to keep both (#817)."""
+    task: Any
+    args: Dict[str, Any]
+    sole: bool
+
+    def fallback(self) -> Tuple[str, Dict[str, Any]]:
+        return "add_task", {**self.args, "twin": "ok"}
+
+    def question(self) -> Tuple[str, Dict[str, Optional[dict]]]:
+        move = {"what": "task", "op": "move", "which": self.task.title, "id": str(self.task.id),
+                "when_words": self.args.get("when_words") or self.args.get("remind_words") or ""}
+        return (f"Такое дело уже есть: «{escape(self.task.title)}» ({_day(self.task.deadline or self.task.reminder)}). "
+                "Перенести его или записать второе?",
+                {"Перенести то": move, "Записать второе": {"what": "task_new", "args": self.fallback()[1], "sole": self.sole},
+                 "Не записывать": None})
+
+
+def _day(moment: str) -> str:
+    if not moment:
+        return "без срока"
+    clock = f" {moment[11:16]}" if len(moment) > 10 and moment[11:16] != "00:00" else ""
+    return f"{moment[8:10]}.{moment[5:7]}{clock}"
+
+
+async def _twin(user_id: str, title: str, repeats: bool) -> Optional[Any]:
+    """An open task of the same words, without endings; a repeating one and a one-time one stay apart. Never raises."""
+    try:
+        wanted = _words(title)
+        return next((t for t in await deeds.open_tasks(user_id)
+                     if wanted and _words(t.title) == wanted and deeds.is_recurring(t) == repeats), None)
+    except Exception as e:  # noqa: BLE001 — the task is written then
+        logger.warning("agent twin check failed (%s)", type(e).__name__)
+        return None
+
+
 async def add_task(ctx: Ctx, args: Dict[str, Any]) -> str:
     title = mcp_tasks.clean_title(_title(args.get("title")) or _title(ctx.text))
     when_words, remind_words = _said(ctx, args.get("when_words")), _said(ctx, args.get("remind_words"))
@@ -163,9 +200,16 @@ async def add_task(ctx: Ctx, args: Dict[str, Any]) -> str:
     lasts, lasting = _lasts(words if ctx.sole_task else f"{title}\n{words}")
     if lasting:
         title = mcp_tasks.clean_title(" ".join(title.replace(lasting, " ").split())) or title
+    deadline = (f"{d.isoformat()}T{hhmm}" if hhmm else d.isoformat()) if d else ""
+    if args.get("twin") != "ok" and (twin := await _twin(ctx.user_id, title, bool(rep))):
+        new, old = deadline or reminder, (twin.deadline if deadline else twin.reminder or twin.deadline) or ""
+        if not new or old[:16].startswith(new[:16]):                  # nothing new about it: no second one
+            return f"Уже есть: <b>{escape(twin.title)}</b> ({_day(twin.deadline or twin.reminder)}). Второй раз не записал."
+        if not rep and ctx.whom is None:
+            ctx.whom = Twin(twin, dict(args), ctx.sole_task)
+            return ""
     with _small_call(ctx):
         category = await _haiku_task_category(title)
-    deadline = (f"{d.isoformat()}T{hhmm}" if hhmm else d.isoformat()) if d else ""
     created = await deeds.create(user_id=ctx.user_id, title=title, priority=PRIORITY, category=category,
                                  deadline=deadline, reminder=reminder, duration=lasts,
                                  tz_offset=ctx.tz_offset, tg_id=ctx.tg_id, repeat=rep.kind if rep else "",
@@ -283,7 +327,8 @@ class Which:
 
 def _words(text: str) -> set:
     """The words of a title as they are compared: without the little ones, without endings."""
-    return {w[:5] for w in re.findall(r"[a-zа-я0-9]+", (text or "").casefold().replace("ё", "е")) if len(w) > 2}
+    return {re.sub(r"(?<=..)[аеиоуыэюяьй]+$", "", w)[:5]
+            for w in re.findall(r"[a-zа-я0-9]+", (text or "").casefold().replace("ё", "е")) if len(w) > 2}
 
 
 async def checklist(ctx: Ctx, args: Dict[str, Any]) -> str:

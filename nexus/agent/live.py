@@ -671,6 +671,9 @@ async def _chosen(msg, user_id: str, thought, choice: str) -> bool:
         lines += [await act.do(ctx, "remember", {**todo, "fact": f}) for f in todo["facts"]]
     elif todo and todo["what"] == "card":
         lines += await act.new_card(ctx, todo)
+    elif todo and todo["what"] == "task_new":
+        ctx.sole_task = bool(todo.get("sole"))
+        lines.append(await act.do(ctx, "add_task", todo["args"]))
     elif todo and todo["what"] == "checklist":
         lines.append(await act.do(ctx, "add_to_list", {**todo, "list": "checklist",
                                                        "items": [{"name": i} for i in todo["items"]]}))
@@ -727,7 +730,7 @@ async def _put(ctx: act.Ctx, thought, code: str) -> str:
     if code == "t":
         ctx.sole_task = True
         when = parse_when(thought.text, ctx.tz_offset)
-        line = await act.do(ctx, "add_task", {"title": thought.text,
+        line = await act.do(ctx, "add_task", {"title": thought.text, "twin": "ok",
                                              "when_words": thought.text if when["date"] or when["time"] else ""})
     elif code == "b":
         said = thought.text
