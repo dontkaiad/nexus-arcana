@@ -29,16 +29,16 @@ async def opened(place: str, **args):
 
 
 @pytest.mark.parametrize("words, first, last", [
-    ("что у меня горит сегодня?", (3, 12), (3, 12)), ("что завтра?", (3, 13), (3, 13)),
-    ("что было вчера", (3, 11), (3, 11)), ("дела на этой неделе", (3, 9), (3, 15)),
-    ("а на следующей неделе?", (3, 16), (3, 22)), ("планы на выходных", (3, 14), (3, 15)),
-    ("что в этом месяце", (3, 1), (3, 31)), ("что у меня в пятницу?", (3, 13), (3, 13)), ("а что 20.03?", (3, 20), (3, 20))])
+    ("что горит сегодня по саду?", (3, 12), (3, 12)), ("а завтра что по саду?", (3, 13), (3, 13)),
+    ("что было вчера", (3, 11), (3, 11)), ("хлопоты недели", (3, 9), (3, 15)),
+    ("а на следующей неделе?", (3, 16), (3, 22)), ("сад в выходные", (3, 14), (3, 15)),
+    ("полив в этом месяце", (3, 1), (3, 31)), ("что по саду в пятницу?", (3, 13), (3, 13)), ("а полив 20.03?", (3, 20), (3, 20))])
 def test_the_days_of_a_question(words, first, last):
     assert period(words, NOW.date()) == (date(2026, *first), date(2026, *last))
 
 
 def test_a_question_without_days():
-    assert period("что у меня в заметках?", NOW.date()) is None and period("неделимый остаток", NOW.date()) is None
+    assert period("покажи рецепт пирога", NOW.date()) is None and period("неделимый остаток", NOW.date()) is None
 
 
 # ── tasks ────────────────────────────────────────────────────────────────────
@@ -60,7 +60,7 @@ WEEK = [_task("старое", "2026-03-05T09:00:00+00:00"), _task("полить 
 
 async def test_the_week_is_whole_and_ends_on_sunday_on_her_clock(monkeypatch):
     _tasks(monkeypatch, WEEK)
-    asked("какие дела у меня на этой неделе?")
+    asked("перечисли хлопоты этой недели")
     out = await opened("tasks", query="на этой неделе")
     assert "Дела на 09.03 пн — 15.03 вс: 4 из 31" in out and "Без срока ещё 1: без даты" in out
     assert "воскресное" in out and "в понедельник" not in out and "дальнее" not in out
@@ -70,7 +70,7 @@ async def test_the_week_is_whole_and_ends_on_sunday_on_her_clock(monkeypatch):
 
 async def test_what_burns_today_holds_the_reminders_and_the_overdue(monkeypatch):
     _tasks(monkeypatch, WEEK)
-    asked("что у меня горит сегодня?")
+    asked("что горит сегодня по саду?")
     out = await opened("tasks")
     assert "полить фикус · СЕГОДНЯ, напоминание 12.03 чт 13:00, повтор ежедневно" in out and "старое · ПРОСРОЧЕНО" in out
     assert "в пятницу" not in out
@@ -78,14 +78,14 @@ async def test_what_burns_today_holds_the_reminders_and_the_overdue(monkeypatch)
 
 async def test_a_question_about_a_thing_is_not_narrowed_to_days(monkeypatch):
     _tasks(monkeypatch, WEEK)
-    asked("когда у меня фикус?")
+    asked("когда поливать фикус?")
     out = await opened("tasks", query="фикус")
     assert "по словам «фикус» — 1 из 31" in out and out.split("\n")[1].startswith("полить фикус")
 
 
 async def test_a_word_of_the_model_that_is_in_no_title_does_not_drop_the_days(monkeypatch):
     _tasks(monkeypatch, WEEK)
-    asked("что у меня горит сегодня?")
+    asked("что горит сегодня по саду?")
     out = await opened("tasks", query="срочные")
     assert "Дела на 12.03 чт" in out and "дальнее" not in out
 
@@ -96,19 +96,19 @@ async def test_every_note_is_there(monkeypatch):
     from nexus.repos import pg_notes_repo
     rows = [SimpleNamespace(title=f"мысль {n}", tags=[], date="2026-03-01") for n in range(26)]
     monkeypatch.setattr(pg_notes_repo, "_list_recent_sync", lambda uid, limit: rows)
-    asked("что у меня в заметках?")
+    asked("покажи рецепт пирога")
     out = await opened("notes")
     assert "всего 26" in out and "мысль 25" in out
 
 
-@pytest.mark.parametrize("query", ["провода", "кабели"])
+@pytest.mark.parametrize("query", ["инструменты", "отвёртки"])
 async def test_nothing_under_the_word_shows_the_whole_list(monkeypatch, query):
     from core import mcp_lists
-    items = [{"name": f"вещь {n}"} for n in range(60)] + [{"name": "кабель HDMI"}, {"name": "Патч-корд"}]
+    items = [{"name": f"вещь {n}"} for n in range(60)] + [{"name": "отвёртка крестовая"}, {"name": "Шуруповёрт"}]
     monkeypatch.setattr(mcp_lists, "list_inventory", lambda uid, limit: {"items": items})
-    asked("что у меня лежит дома из проводов?")
+    asked("что есть из инструментов?")
     out = await opened("inventory", query=query)
-    assert "кабель HDMI" in out and "Патч-корд" in out
+    assert "отвёртка крестовая" in out and "Шуруповёрт" in out
     assert ("из 62" in out) or ("вот все — 62" in out)
 
 
@@ -116,7 +116,7 @@ async def test_what_does_not_fit_is_counted(monkeypatch):
     from core import mcp_lists
     monkeypatch.setattr(mcp_lists, "list_shopping",
                         lambda uid, limit: {"items": [{"name": f"очень длинное название покупки {n}"} for n in range(300)]})
-    asked("что в покупках?")
+    asked("перечисли, что купить для сада")
     out = await opened("purchases")
     assert len(out) <= 4000 and "из 300, это не всё" in out
 
@@ -147,16 +147,16 @@ def wardrobe():
 
 
 @pytest.mark.parametrize("words, args, inside, outside", [
-    ("что у меня в вишлисте?", {"shelf": "wishlist"}, ["Юбка", "Кеды", "Бальзам номер 29", "всего 32"], ["Свитер", "плащ"]),
-    ("что у меня из одежды в вишлисте?", {"shelf": "things", "query": "вишлист одежда"}, ["Юбка", "одежда — 1"],
+    ("покажи весь мой вишлист", {"shelf": "wishlist"}, ["Юбка", "Кеды", "Бальзам номер 29", "всего 32"], ["Свитер", "плащ"]),
+    ("а одежда из вишлиста?", {"shelf": "things", "query": "вишлист одежда"}, ["Юбка", "одежда — 1"],
      ["Кеды", "Бальзам"]),
-    ("что у меня из обуви?", {"shelf": "things", "query": "обувь"}, ["Ботинки", "обувь — 1"], ["Кеды", "Свитер"]),
-    ("что у меня чёрное?", {"shelf": "things", "query": "чёрные"}, ["Ботинки"], ["Свитер"]),
+    ("а обувь какая есть?", {"shelf": "things", "query": "обувь"}, ["Ботинки", "обувь — 1"], ["Кеды", "Свитер"]),
+    ("найди чёрное", {"shelf": "things", "query": "чёрные"}, ["Ботинки"], ["Свитер"]),
     ("есть что-то от Тучки?", {"shelf": "things", "query": "Тучка"}, ["Крем для рук"], ["Свитер"]),
-    ("что у меня из шерсти?", {"query": "шерстяное"}, ["Свитер"], ["Ботинки"]),
-    ("какая у меня косметика?", {"shelf": "things", "query": "косметика"}, ["Крем для рук"], ["Ботинки"]),
+    ("найди шерстяное", {"query": "шерстяное"}, ["Свитер"], ["Ботинки"]),
+    ("перечисли косметику", {"shelf": "things", "query": "косметика"}, ["Крем для рук"], ["Ботинки"]),
     ("что из обуви в горошек?", {"shelf": "things", "query": "обувь горошек"}, ["Не подошло: «горошек»", "Ботинки"], ["Свитер"]),
-    ("что у меня из одежды в архиве?", {"shelf": "things", "query": "одежда"}, ["Старый плащ"], ["Свитер"])])
+    ("а одежда в архиве?", {"shelf": "things", "query": "одежда"}, ["Старый плащ"], ["Свитер"])])
 async def test_the_wardrobe_by_state_and_kind(wardrobe, words, args, inside, outside):
     asked(words)
     out = await opened("atelier", **args)
@@ -167,7 +167,7 @@ async def test_the_wardrobe_by_state_and_kind(wardrobe, words, args, inside, out
 async def test_a_long_wishlist_says_how_much_is_shown(wardrobe):
     wardrobe.find_things.return_value = [_thing(n, f"Очень длинное название желанной вещи из вымышленного магазина номер {n}", "care", "wishlist")
                                          for n in range(84)]
-    asked("что в вишлисте?")
+    asked("покажи желания")
     out = await opened("atelier", shelf="wishlist")
     assert "всего 84" in out, out[:200]
     assert "из 84, это не всё" in out, f"{len(out)} {out[-200:]}"
@@ -175,14 +175,14 @@ async def test_a_long_wishlist_says_how_much_is_shown(wardrobe):
 
 
 async def test_only_shelves_that_open_are_offered(wardrobe):
-    asked("что у меня в ателье?")
+    asked("покажи полки ателье")
     out = await opened("atelier")
     assert "открываются: вещи 3, вишлист 32" in out and "не открываются" in out and "образы 4" in out
 
 
 async def test_a_silent_atelier_is_not_an_empty_one(wardrobe):
     wardrobe.find_things.side_effect = AtelierUnavailable()
-    asked("что в вишлисте?")
+    asked("покажи желания")
     assert await opened("atelier", shelf="wishlist") == look.FAILED
 
 
@@ -210,14 +210,14 @@ def booked():
 
 
 async def test_the_week_holds_what_has_passed(booked):
-    asked("какие у меня записи на этой неделе?")
+    asked("кто у меня записан на неделе?")
     out = await opened("booking", query="на этой неделе")
     assert "10.03 вт 18:00–19:00, уже было" in out and "13.03 пт 19:00–20:00, впереди" in out
     assert "отменённых за эти дни: 1" in out and "20.03" not in out and "11.03" not in out
 
 
 async def test_without_days_only_what_is_ahead(booked):
-    asked("какие у меня записи?")
+    asked("кто ко мне записан?")
     out = await opened("booking")
     assert "13.03" in out and "20.03" in out and "ждёт подтверждения" in out and "10.03" not in out
 

@@ -56,11 +56,11 @@ def query_stems(query: str) -> List[str]:
 
 def narrowed(lines: List[Tuple[str, str]], query: str, head: str = "") -> Listing:
     """(text to search, line) pairs filtered by the query. Nothing under the words: everything is shown and it is said —
-    «провода» must not turn into «нет» while the list holds cables."""
+    «инструменты» must not turn into «нет» while the list holds a screwdriver."""
     from core.atelier.answer import matches
     stems = query_stems(query)
     found = [line for text, line in lines if matches(text, stems)] if stems else []
-    if found:                                   # the rest follows: «кабели» must not hide a patch cord
+    if found:                                   # the rest follows: a match by a word may miss the kin of it
         rest = [line for _, line in lines if line not in found]
         more = ", они первыми, дальше остальные" if rest else ""
         return Listing(found + rest, f"{head}по словам «{query}» — {len(found)} из {len(lines)}{more}:")
