@@ -7,7 +7,7 @@ from typing import Any
 from core import memory_search, memory_bootstrap, memory_look, memory_shelf
 from core.config import config
 from core.memory_mcp_scope import TrustedScope
-from core.module_map import Place
+from core.module_map import Listing, Place
 
 SELF = ("", "я", "меня", "мне")
 HER = "она (Кай)"            # every fact the model reads says whose it is: another's ban is never told as her own
@@ -30,8 +30,11 @@ async def _search(user_id: str, **kwargs: Any) -> Any:
     _res, blocks, also = await memory_look.search(user_id, scope(), **kwargs)
     if not blocks and not also:
         return "ничего не записано"
-    blocks = [_whose(b) for b in blocks]
-    return {"blocks": blocks, "also_found": _whose({"about": "я", "facts": also})["facts"]} if also else {"blocks": blocks}
+    lines, cut = [], 0
+    for block in [_whose(b) for b in blocks] + ([_whose({"about": "я", "facts": also})] if also else []):
+        cut += bool(block.get("truncated"))
+        lines += [f"{f['text']}" + (f" [{f['section_name']}]" if f.get("section_name") else "") for f in block["facts"]]
+    return Listing(lines, f"фактов: {len(lines)}" + (", на полках есть ещё" if cut else "") + ":")
 
 
 async def _memory(user_id: str, shelf: str, about: str, query: str) -> Any:

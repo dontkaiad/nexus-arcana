@@ -22,8 +22,9 @@ MAX_INPUT = 20_000
 ROLE = "agent"
 TOOLS_TOKENS = 1500          # the descriptions of the tools and what the API adds for them (count_tokens)
 MAX_LOOKS = 3                # looks run in one turn
-LOOK_CHARS = 4000            # characters of all the results of one turn together
-ROUND_TOKENS = 2500          # the most one turn of looking adds to the next call
+LOOK_CHARS = 6000            # characters of all the results of one turn together
+ROUND_TOKENS = 3500          # the most one turn of looking adds to the next call
+NEEDED_CHARS = 4000          # of what code opens itself before an answer; allergies and how to talk are never cut
 MAX_OUTPUT = 4096            # a pasted list is written out again in full
 
 SYSTEM = """Ты — агент Nexus, помощник Кай (она). Цель: ничего не потерять, всё класть туда, где найдётся.
@@ -89,11 +90,18 @@ def asks_own_limits(text: str) -> bool:
                 and not _OTHERS.search(t) and not _NAMED.search(t))
 
 
+_ALLERGY = re.compile(r"аллерг|непереносим|реакц", re.I)
+
+
 async def _own_limits(user_id: str) -> Dict[str, Any]:
     found = await look.run(user_id, "look", {"place": "limits"}, cap=LOOK_CHARS)
     try:
-        said = "\n".join(str(x).removeprefix("она (Кай): ") for x in json.loads(found))
-        said = f"Твои аллергии и запреты:\n{said}"
+        facts = [str(x).removeprefix("она (Кай): ") for x in json.loads(found)]
+        allergies = [f for f in facts if _ALLERGY.search(f)]
+        rest = [f for f in facts if f not in allergies]
+        said = "\n\n".join("\n".join([head, *(f"• {f}" for f in part)]) for head, part in
+                           (("Аллергии:", allergies), ("Не ешь и не любишь:" if allergies else "Твои запреты:", rest))
+                           if part)
     except (ValueError, TypeError):
         said = found                                     # «запретов не записано», «сейчас не могу посмотреть»
     return {"tool": "answer", "input": {"text": said}}
@@ -233,7 +241,7 @@ async def _open(user_id: str, need: List[Dict[str, str]], looked: List[dict]) ->
     """The looks code makes itself; one that failed does not count as made."""
     got = []
     for args in need:
-        text = await look.run(user_id, "look", args, cap=LOOK_CHARS // len(need))
+        text = await look.run(user_id, "look", args, cap=NEEDED_CHARS // len(need))
         looked.append({"tool": "look", "input": args, **({"failed": True} if text == look.FAILED else {})})
         got.append(f"{args['place']} {args.get('about', '')}: {text}")
     return "\n".join(got)
@@ -264,6 +272,7 @@ async def _plan(user_id: str, thought: Any, *, tz_offset: int, rules: Sequence[s
     tz = timezone(timedelta(hours=tz_offset))
     now = said_at.astimezone(tz) if said_at else datetime.now(tz)   # a kept thought: its own «завтра»
     said = message_of(thought.parts, thought.links, now)
+    module_map.ask(thought.text, now)
     if asked:
         said += "\n" + thought.text.rsplit("\n", 1)[-1].replace("<", "‹").replace(">", "›")
     offered = tools.all_tools()
@@ -355,10 +364,12 @@ async def _plan(user_id: str, thought: Any, *, tz_offset: int, rules: Sequence[s
         if not looks and not refused:
             return done("planned")
         results, run = [], looks[:MAX_LOOKS]
+        room = LOOK_CHARS                                     # what a short look leaves goes to the next
         for c in [b for b in reply.blocks if b.get("type") == "tool_use"]:     # every call needs its result
             if c in run:
                 args = dict(c.get("input") or {})
-                text = await look.run(user_id, c["name"], args, cap=LOOK_CHARS // len(run))
+                text = await look.run(user_id, c["name"], args, cap=room // (len(run) - run.index(c)))
+                room -= len(text)
                 entry = {"tool": c["name"], "input": args, **({"failed": True} if text == look.FAILED else {})}
                 if c["name"] == "look_client" and look.has_client_side(text):
                     entry["found"] = True
