@@ -16,7 +16,7 @@
      "tool_choice": {
       "type": "any"
      },
-     "tools": "shared/tools-de2fbdba46.json",
+     "tools": "shared/tools-a695ce534a.json",
      "thinking": {
       "type": "disabled"
      }

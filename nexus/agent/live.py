@@ -429,7 +429,9 @@ async def _finish(msg, user_id: str, thought, ctx: act.Ctx, result: Dict[str, An
     if ctx.whom:
         ask, choices = ctx.whom.question()
         if question:                                                    # one question per reply: the fact waits as a note
-            lines.append(await act.do(ctx, "add_note", {"text": choices[act.AS_NOTE]["text"]}))
+            tool, todo = ctx.whom.fallback()
+            ctx.whom = None
+            lines.append(await act.do(ctx, tool, todo))
         else:
             question, result = (ask, list(choices)), {**result, "pending": choices}
         ctx.whom = None
@@ -669,6 +671,9 @@ async def _chosen(msg, user_id: str, thought, choice: str) -> bool:
         lines += [await act.do(ctx, "remember", {**todo, "fact": f}) for f in todo["facts"]]
     elif todo and todo["what"] == "card":
         lines += await act.new_card(ctx, todo)
+    elif todo and todo["what"] == "checklist":
+        lines.append(await act.do(ctx, "add_to_list", {**todo, "list": "checklist",
+                                                       "items": [{"name": i} for i in todo["items"]]}))
     elif todo and todo["what"] == "fact_note":
         lines.append(await act.do(ctx, "add_note", todo))
     elif todo:
