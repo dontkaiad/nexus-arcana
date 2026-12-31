@@ -412,7 +412,7 @@ async def _finish(msg, user_id: str, thought, ctx: act.Ctx, result: Dict[str, An
         lines[0] = "\n".join(filter(None, [lines[0], _said_aside(manner.remark("nexus", kinds_written[0]))]))
     await _send(msg, user_id, thought, lines, question=question, result=result,
                 answered=answered, in_place=in_place)
-    await _ask_merges(msg, ctx)
+    await _ask_about_facts(msg, ctx)
     if held:
         await _offer(msg, user_id)
 
@@ -431,7 +431,7 @@ async def instead_of_question(msg) -> bool:
         ctx.claude_only, ctx.backup = ctx.claude_only or bool(result.get("claude_only")), bool(result.get("backup"))
         lines = [await act.do(ctx, a["tool"], a.get("input") or {}) for a in result["actions"]]
         await _send(msg, user_id, thought, [line for line in lines if line], result=result)
-        await _ask_merges(msg, ctx)
+        await _ask_about_facts(msg, ctx)
         return True
     except Exception as e:  # noqa: BLE001
         logger.warning("agent spare note failed (%s)", type(e).__name__)
@@ -540,9 +540,9 @@ async def _send(msg, user_id: str, thought, lines: List[str], *, question=None, 
         await react(msg, "✍️" if wrote else "👌")
 
 
-async def _ask_merges(msg, ctx) -> None:
+async def _ask_about_facts(msg, ctx) -> None:
     """Memory is not sure that two facts are one: each pair is asked about in its own message, both facts stand until then."""
-    from core import memory_proposal_ui
+    from core import memory_clash, memory_proposal_ui
     for m in ctx.merges:
         try:
             await msg.answer(f"🧠 Похоже на то, что уже записано.\nНовое: <b>{escape(m['fact'])}</b>\nСтарое: "
@@ -550,7 +550,9 @@ async def _ask_merges(msg, ctx) -> None:
                              reply_markup=memory_proposal_ui.markup({"proposal_id": m["proposal_id"], "ask_merge": True}))
         except Exception as e:  # noqa: BLE001 — both facts are written; only the question is lost
             logger.warning("agent merge question failed (%s)", type(e).__name__)
-    ctx.merges = []
+    for memory_id in ctx.new_facts:                           # «обожаю X» against «не ем Y»
+        await memory_clash.ask_under(msg, ctx.user_id, memory_id)
+    ctx.merges, ctx.new_facts = [], []
 
 
 async def _link_reply(msg, user_id: str, thought_id: int, sent) -> None:
@@ -673,7 +675,7 @@ async def place(msg, user_id: str, thought_id: int, code: str, *, rule: bool = T
     if rule and not sensitive:
         await agent_repo.add_rule(user_id, f"«{_short(thought.text)}» → {label}")
     await _send(msg, user_id, thought, [line] if line else [], in_place=in_place)
-    await _ask_merges(msg, ctx)
+    await _ask_about_facts(msg, ctx)
 
 
 async def _put(ctx: act.Ctx, thought, code: str) -> str:
@@ -757,7 +759,7 @@ async def sort_kept(msg, user_id: str, thought_id: int, code: str, *, in_place: 
     await agent_repo.set_result(user_id, thought_id, {"mode": "live", "status": "kept", "code": code})
     sent = await say_in_place(msg, line, await _record_keyboard(user_id, thought_id), in_place)
     await _link_reply(msg, user_id, thought_id, sent)
-    await _ask_merges(msg, ctx)
+    await _ask_about_facts(msg, ctx)
     from nexus.handlers.utils import react
     await react(msg, "✍️")
     return True

@@ -2045,10 +2045,12 @@ async def _memory_create(body: "NoteBody", tg_id: int) -> dict[str, Any]:
         return {"ok": True, "id": None, "kind": "debt"}
     if r["kind"] in ("choose_person", "ask_person", "ask_subject"):          # тёзки / неизвестное имя: ничего не записано, ждём ответ клиента
         return {"ok": True, "id": None, "kind": r["kind"], "ask": r["ask"]}
-    from core import memory_proposal_ui
+    from core import memory_clash, memory_proposal_ui
     text = memory_proposal_ui.note(r)                          # only a question about an older fact goes to the chat
     if text:
         await notify_user(tg_id, text, bot="nexus", reply_markup=memory_proposal_ui.keyboard(r))
+    if not r.get("duplicate"):
+        memory_clash.later(tg_id, user_id, r["memory_id"])
     return {"ok": True, "id": r["memory_id"]}
 
 
@@ -2069,10 +2071,12 @@ async def memory_route_finish(body: RouteFinishBody, tg_id: int = Depends(curren
         return {"ok": True, "id": None, "kind": "obraz"}
     if r["kind"] != "memory":
         raise HTTPException(status_code=400, detail="route failed")
-    from core import memory_proposal_ui
+    from core import memory_clash, memory_proposal_ui
     text = memory_proposal_ui.note(r)
     if text:
         await notify_user(tg_id, text, bot="nexus", reply_markup=memory_proposal_ui.keyboard(r))
+    if not r.get("duplicate"):
+        memory_clash.later(tg_id, user_id, r["memory_id"])
     return {"ok": True, "id": r["memory_id"], "person_id": r.get("person_id")}
 
 

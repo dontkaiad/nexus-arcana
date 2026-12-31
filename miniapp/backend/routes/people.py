@@ -21,7 +21,7 @@ from core.people import (
 from core.repos.pg_memory_repo import PgMemoryRepo, bot_to_scope
 from core.repos import pg_client_links as client_links
 from core.repos import pg_people_repo as repo
-from core import memory_proposal_ui, memory_write, self_dedup
+from core import memory_clash, memory_proposal_ui, memory_write, self_dedup
 from core.memory_subjects import SELF_CATEGORIES
 from core.user_manager import get_user_id
 
@@ -464,6 +464,8 @@ async def add_fact(person_id: int, body: FactBody, tg_id: int = Depends(current_
         user_id, text_, write, kind="self" if mine else "person", person_id=person_id, category="👥 Люди", key=key,
         proposed="" if mine or body.type == "other" else f"person.{body.type}")
     await memory_proposal_ui.tell(tg_id, st)
+    if mine and st.outcome != "same":
+        memory_clash.later(tg_id, user_id, st.memory_id)
     p = await asyncio.to_thread(repo.get_person, user_id, person_id)
     return {"ok": True, "fact_id": int(st.memory_id), "counts": p["counts"], "outcome": st.outcome}
 

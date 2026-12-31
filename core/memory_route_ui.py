@@ -123,6 +123,9 @@ async def on_callback(call: CallbackQuery, verb: str = "Запомнил") -> No
         res = await mem.finish_route(user_id, st, {"misc": True})
     pending_kv.delete(uid, KIND)
     await call.message.edit_text(_done_text(res, verb), reply_markup=memory_proposal_ui.markup(res))
+    if res["kind"] == "memory" and not res.get("duplicate"):
+        from core import memory_clash
+        await memory_clash.ask_under(call.message, user_id, res["memory_id"])
 
 
 def register(router, verb: str = "Запомнил") -> None:

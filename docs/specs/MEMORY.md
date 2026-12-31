@@ -727,6 +727,10 @@ added or lost).
   the others and hides an emptied fact (`merged_into`); statuses do not change; undo restores the text.
   `memory_statements` keeps the cut text of each fact (`original`, `base_text`, `removed_by`); `memory_clusters` keeps the
   proposals (`open` / `accepted` / `rejected`).
+- **A new like against a ban** (`core/memory_clash.py`; bot, agent, Mini App, MCP; not the import): after the reply a new
+  fact of her food or likes is read by the cheap model next to all her allergies and dislikes. The owner is asked «Это
+  исключение» (goes into the text of the ban, so every answer sees it) / «Это уже ем» (the ban goes to history; no such button
+  for a record with several bans) / «Оставить как есть». An allergy is only named, there is no button for it.
 - **A new write** (bot, MCP, import; `core/memory_repeats.check`): the same thought in another row → no new row, the old
   one gets `mention_count` and `last_mention_date` (and is confirmed when the owner said it); close but not the same →
   written with `similar_to`. The same row (same key) is updated as before. Budget and dictionary rows are not checked.
@@ -878,6 +882,7 @@ are kept in step with them. Two tools watch this, read only, no model:
   `tests/test_memory_inbox.py`, `tests/test_memory_replace_accept.py`, `tests/test_memory_insert_guard.py` — the inbox «На решении» (#422)
 - `alembic/versions/f1b3d5e7a9c2_memory_subjects.py`, `core/repos/pg_subjects_repo.py`, `core/memory_routing.py`,
   `core/memory_route_ui.py`, `tests/test_memory_subjects_table.py` — subjects (#420)
+- `core/memory_clash.py`, `tests/test_memory_clash.py` — a new like against her bans
 - `core/memory_repeats.py`, `core/memory_dedup.py`, `core/repos/pg_memory_repeats_repo.py`, `scripts/memory_dedup.py`,
   `miniapp/backend/routes/memory_repeats.py`, `miniapp/frontend/src/people/RepeatCards.jsx`,
   `tests/test_memory_repeats.py` — repeated statements (#393)

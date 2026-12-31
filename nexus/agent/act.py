@@ -53,6 +53,7 @@ class Ctx:
     written: bool = False
     spoken_at: Optional[datetime] = None   # when the words were first said: money is dated by it
     merges: List[Dict[str, Any]] = field(default_factory=list)    # «объединить?» of Memory: asked after the reply
+    new_facts: List[Any] = field(default_factory=list)           # checked against her bans after the reply
     sole_task: bool = False        # the thought holds one task: its repeat and «напомни за» are read from all the words
 
 
@@ -304,9 +305,12 @@ async def remember(ctx: Ctx, args: Dict[str, Any]) -> str:
         return f"{FAILED_MARK} Ателье не ответило, не знаю, записалось ли: {escape(res['fact'])}"
     if res["undo_id"] is not None:                                  # None: the Atelier already had this line
         await _wrote(ctx, "fact", res["undo_id"], res["fact"])
+    known = res.get("duplicate") or res.get("updated") and not res.get("merged")
+    if res["status"] == "saved" and not known and not res.get("domain"):
+        ctx.new_facts.append(res["id"])
     if res.get("proposal_id"):
         ctx.merges.append({"proposal_id": res["proposal_id"], "fact": res["fact"], "old_fact": res["old_fact"]})
-    tail = "жду подтверждения" if res["status"] == "pending" else "это уже было" if res.get("duplicate") or res.get("updated") else ""
+    tail = "жду подтверждения" if res["status"] == "pending" else "это уже было" if known else ""
     card = record_card(res["fact"], res["about"], tail)
     # an older fact was changed: she sees what it said, and «Вернуть» brings it back
     was = "было (ушло в историю)" if res.get("replaced") else "дописал к тому, что уже было" if res.get("merged") else ""

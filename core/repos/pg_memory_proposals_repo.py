@@ -209,6 +209,14 @@ _ALLOWED = {"undo": {"detail": "accepted", "replace": "accepted", "merge": "acce
             "keep": {"replace": "accepted"}, "merge": {"merge": "pending"}, "separate": {"merge": "pending"}}
 
 
+def live_text(user_id: str, fact_id: int) -> Optional[str]:
+    """The words of a fact that still stands; None when it was taken back, replaced or erased."""
+    from core.memory_current import current_sql
+    with get_engine().connect() as c:
+        return c.execute(text(f"SELECT m.fact_text FROM memories m WHERE m.id = :i AND m.user_id = :u AND {current_sql('m')}"),
+                         {"i": fact_id, "u": user_id}).scalar()
+
+
 def merged_away(c, user_id: str, memory_id: int) -> bool:
     """Did the owner accept «Объединить» for this fact, so that its words are in the older one now."""
     return c.execute(text(

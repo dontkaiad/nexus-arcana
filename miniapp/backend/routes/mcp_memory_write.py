@@ -18,7 +18,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
 from core import mcp_memory as rules
-from core import memory_proposal_ui
+from core import memory_clash, memory_proposal_ui
 from core.bot_notify import notify_user
 from core.config import config
 from core.mcp_tasks import DailyLimiter
@@ -108,6 +108,8 @@ async def mcp_memory_remember(body: RememberBody, tg_id: int = Depends(current_u
                                             similar_to=res.get("similar_to"), old_fact=res.get("old_fact", ""),
                                             merged=res.get("merged", False)), markup)
     await rules.send_alert(rules.alert_written(res["id"], res["status"]))
+    if res["status"] == "saved" and not res.get("duplicate") and (res.get("merged") or not res.get("updated")) and not res.get("domain"):
+        memory_clash.later(tg_id, user_id, res["id"])
     return rules.public(res)
 
 

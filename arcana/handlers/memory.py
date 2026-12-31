@@ -187,7 +187,8 @@ for _prefix, _handler in (
 
 # Диалог маршрута «Запомни …» (тёзки / создать карточку?) — общий код в core.memory_route_ui
 from core import memory_route_ui  # noqa: E402
-from core import memory_proposal_ui  # noqa: E402
+from core import memory_clash, memory_proposal_ui  # noqa: E402
 
 memory_proposal_ui.register(router)     # «Отменить» / «Объединить» под изменением памяти
+memory_clash.register(router)           # «исключение / уже ем» под спором с запретом
 memory_route_ui.register(router, "Запомнила")

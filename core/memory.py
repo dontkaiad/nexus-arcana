@@ -1093,6 +1093,9 @@ async def save_memory(
                             await faces.show(message.bot, message.chat.id, scope, "tip")
                     except Exception as e:
                         logger.debug("adhd tip error: %s", e)
+            if not (r.get("duplicate") or was_updated and r.get("outcome") == "new"):
+                from core import memory_clash
+                await memory_clash.ask_under(message, user_id, result)      # «обожаю X» против «не ем Y»
             # RAG-индексация теперь спущена в PgMemoryRepo.add/upsert (#186) —
             # единая точка для ВСЕХ писателей (save_memory, auto-suggest,
             # бюджет, локация), не только этого пути.

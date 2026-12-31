@@ -88,7 +88,7 @@ number of calls, tokens and the price. The state stays `new`; nothing else is wr
 | new purchases of a thought get a category by one call of the old way's parser; it fails → «Прочее» | `act.new_categories` |
 | the wrong keyboard layout is read as meant, around the addresses | `live._as_meant` |
 | a place gives everything it holds, a thing a line, and says «показано N из M» when it does not fit; the days of a question are counted by code from her words, on her clock | `module_map.Listing`, `core/asked_period.py` |
-| a fact that changed an older one shows what it said; a fact Memory finds similar is asked about, «Объединить / Оставить отдельно», in its own message | `act.remember`, `live._ask_merges` |
+| a fact that changed an older one shows what it said; a fact Memory finds similar is asked about, «Объединить / Оставить отдельно», in its own message | `act.remember`, `live._ask_about_facts` |
 | `/unsorted` shows the pile | `nexus/handlers/agent_ui.py` |
 | a repeated link and a closed bare link are handled by code | `live.work` |
 | a failure is said with her words; a reply lost to a restart is told by a sweep every 90 seconds | `live._spawn`, `live.sweep` |
