@@ -3,6 +3,7 @@ the reply is made from what was really written. Nothing is changed or deleted ex
 from __future__ import annotations
 
 import asyncio
+import difflib
 import logging
 import re
 from contextlib import contextmanager
@@ -22,6 +23,7 @@ from core.duration import format_duration, parse_duration_minutes
 from core.lists_parser import parse_buy_text
 from core.memory_map import scope
 from core.option_helper import strip_emoji
+from core.people import norm_forms
 from core.repos import pg_nexus_lists_mcp_repo as lists_repo
 from core.repos.lists_repo import ListsRepo
 from core.repos import pg_people_repo
@@ -473,10 +475,30 @@ def _whom(user_id: str, about: str, fact: str, candidates: List[dict]) -> Whom:
     return Whom(about, [fact], namesakes, [] if namesakes else pg_people_repo.similar(user_id, about))
 
 
+SPELLED = 0.6                  # how close a word of hers must be to the name the model gave for it
+
+
+def _as_she_said(user_id: str, about: str, words: str) -> str:
+    """The model respells names («Орёз» for «ороза»). When its name is not among her words, the word it was made of is
+    taken instead, if exactly one card answers to that word; otherwise the name stays as it is."""
+    from core import cats_gate
+    said = list(dict.fromkeys(re.findall(r"[\w-]{3,}", words)))
+    if about.casefold() in ("я", "кай") or not said or set(norm_forms(about)) & {f for w in said for f in norm_forms(w)}:
+        return about
+    name = pg_people_repo.plain_name(about)
+    for word in difflib.get_close_matches(name, [pg_people_repo.plain_name(w) for w in said], n=3, cutoff=SPELLED):
+        cards = pg_people_repo.resolve_mention(user_id, word)[0] + cats_gate.gateway().resolve_cat(user_id, [word])
+        if len(cards) == 1:
+            return word
+    return about
+
+
 async def remember(ctx: Ctx, args: Dict[str, Any]) -> str:
     fact = _title(args.get("fact"))
     about = str(args.get("about") or "я").strip() or "я"
     ids = {k: args[k] for k in ("person_id", "cat_id") if args.get(k)}          # her choice under «о ком это?»
+    if not ids:
+        about = await asyncio.to_thread(_as_she_said, ctx.user_id, about, f"{ctx.text}\n{ctx.heard}")
     try:
         res = await mcp_memory.remember(ctx.user_id, fact=fact, about=about, scope=scope(), **ids)
     except mcp_memory.McpMemoryError as e:
@@ -506,6 +528,20 @@ async def remember(ctx: Ctx, args: Dict[str, Any]) -> str:
     # an older fact was changed: she sees what it said, and «Вернуть» brings it back
     was = "было (ушло в историю)" if res.get("replaced") else "дописал к тому, что уже было" if res.get("merged") else ""
     return f"{card}\n{was}: {escape(_title(res['old_fact']), quote=False)}" if was else card
+
+
+def named_card(user_id: str, pending: Dict[str, Optional[dict]], said: str) -> Optional[dict]:
+    """She typed whose fact it is instead of pressing a button → what the button of that card would do."""
+    from core import cats_gate
+    facts = next((t["facts"] for t in pending.values() if t and t["what"] in ("card", "fact")), None)
+    if not facts:
+        return None
+    for word in [said, *re.findall(r"[\w-]{3,}", said)]:
+        people, cats = pg_people_repo.resolve_mention(user_id, word)[0], cats_gate.gateway().resolve_cat(user_id, [word])
+        if len(people) + len(cats) == 1:
+            who = (people + cats)[0]
+            return {"what": "fact", "about": word, "facts": facts, "person_id" if people else "cat_id": int(who["id"])}
+    return None
 
 
 async def new_card(ctx: Ctx, todo: Dict[str, Any]) -> List[str]:

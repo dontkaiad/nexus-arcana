@@ -262,3 +262,39 @@ async def test_forwarded_words_are_never_offered_to_memory(world, people, monkey
     await inbox.drain()
     await live.drain()
     assert "remember" not in [t["name"] for t in model.requests[0]["tools"]] and _facts() == []
+
+
+# ── the model respells a name ────────────────────────────────────────────────
+
+@pytest.fixture
+def plush(people):
+    from core.repos import pg_people_repo
+    return pg_people_repo.create(U, "Плюхзя 🌵", ["плюш"], status="confirmed")
+
+
+async def test_a_name_the_model_respelled_goes_to_the_card_she_named(world, people, plush):  # noqa: F811
+    said, _ = await people("запомни что у плюша зелёный зонт", ("Плёш", "у Плюша зелёный зонт"))
+    assert [f[2] for f in _facts()] == ["Плюхзя 🌵"] and "Создать карточку" not in said[0]
+
+
+async def test_a_respelled_name_never_picks_between_two_or_a_far_word(world, people, plush):  # noqa: F811
+    from nexus.agent import act
+    assert act._as_she_said(U, "Выдуменна", "выдуманна любит мяту") == "Выдуменна"          # two namesakes: she is asked
+    assert act._as_she_said(U, "Незнакомыч", "у незнакомыча есть плюш") == "Незнакомыч"      # her word is there as it is
+    assert act._as_she_said(U, "Гриша", "у него и плюша зонт") == "Гриша"
+    assert act._as_she_said(U, "я", "плюш и я") == "я"
+
+
+async def test_a_close_other_name_is_offered(world, people, plush):  # noqa: F811
+    await people("плющ любит дождь", ("Плющ", "любит дождь"))
+    assert "Плюхзя 🌵" in world.buttons() and _facts() == []
+
+
+async def test_a_name_typed_under_the_question_works_as_its_button(world, people, plush, monkeypatch):  # noqa: F811
+    from nexus.agent import live
+    await people("Незнакомыч любит дождь", ("Незнакомыч", "любит дождь"))
+    model = Model(monkeypatch, [])
+    thought = _sql("SELECT id FROM inbox_thoughts WHERE user_id = :u ORDER BY id DESC LIMIT 1", u=U)[0].id
+    await live.answer(_message(world.bot, "это плюш", from_bot=False), U, thought, "это плюш")
+    assert [f[:1] + f[2:3] for f in _facts()] == [("любит дождь", "Плюхзя 🌵")] and model.requests == []
+    assert _sql("SELECT count(*) FROM agent_rules WHERE user_id = :u", u=U)[0][0] == 0

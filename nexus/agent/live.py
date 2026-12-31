@@ -660,10 +660,10 @@ async def _changed(ctx: act.Ctx, lines: List[str], doing) -> "changes.Outcome":
 async def _chosen(msg, user_id: str, thought, choice: str) -> bool:
     """A button under «что именно?» or «удалить?»: done by code, without a model."""
     pending = (thought.result or {}).get("pending") or {}
-    if choice not in pending:
+    todo = pending[choice] if choice in pending else await asyncio.to_thread(act.named_card, user_id, pending, choice)
+    if todo is None and choice not in pending:
         return False
     place_of = (thought.result or {}).get("question_message") or 0
-    todo = pending[choice]
     ctx = await _context(msg, user_id, thought)
     lines: List[str] = [] if todo else ["Ничего не менял."]
     result, question = {"mode": "live"}, None

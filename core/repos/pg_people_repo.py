@@ -206,13 +206,17 @@ def resolve_mention(user_id: str, mention: str, quote: str = "") -> Tuple[List[D
     return [], [people_[r.id] for r in rows if loose & set(r.aliases_norm or [])]
 
 
+def plain_name(name: str) -> str:
+    """A name as it is compared by spelling: no case, no «ё», no emoji."""
+    return " ".join(re.findall(r"\w+", (name or "").casefold().replace("ё", "е")))
+
+
 def similar(user_id: str, mention: str, limit: int = 2) -> List[Dict]:
     """Cards a name nobody has may stand for: they share a word of it, or the spelling is close. Only offered, never chosen."""
     _found, offered = resolve_mention(user_id, mention)
-    with get_engine().connect() as c:
-        names = {r.name.casefold(): {"id": r.id, "name": r.name} for r in c.execute(text(
-            "SELECT id, name FROM people WHERE user_id = :u AND status <> 'rejected' AND NOT is_self ORDER BY id"), {"u": user_id})}
-    close = [names[n] for n in difflib.get_close_matches(mention.casefold(), list(names), n=limit, cutoff=0.75)]
+    names = {plain_name(said): {"id": card.id, "name": card.name}
+             for card in name_cards(user_id) for said in (*card.aliases, card.name)}
+    close = [names[n] for n in difflib.get_close_matches(plain_name(mention), list(names), n=limit * 3, cutoff=0.75)]
     picked = {int(p["id"]): {"id": p["id"], "name": p["name"]} for p in [*offered, *close]}
     return list(picked.values())[:limit]
 
