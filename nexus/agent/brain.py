@@ -10,6 +10,7 @@ from typing import Any, Dict, List, Optional, Sequence
 
 from core import claude_client, llm_fallback, manner, module_map
 from core.atelier_map import asked_wishlist
+from core.memory_map import TASTES
 from core.link_preview import find_urls
 from core.llm_prices import cost
 from core.date_extract import parse_when
@@ -40,6 +41,33 @@ _NEEDS_LIMITS = re.compile(
     r"(?<![а-яё])(ед[аыуе](?![а-яё])|(?:можно|нельзя)\s+есть(?![а-яё])|поесть|съесть|куша|приготов|свари|рецепт|ужин|обед|завтрак|перекус|"
     r"кафе|ресторан|доставк|подар|дари|здоров|болит|боле[ею]|лекарств|таблет|витамин|аллерг|диет|выпить|напит|угост|"
     r"накорм|корм[ию]|(?:день|дню|дня)\s+рожден)", re.I)
+
+
+# She asks what to eat: her tastes are opened too, and the answer is dishes
+_WHAT_TO_EAT = re.compile(r"(?<![а-яё])(?:приготов|свари|пожар|поесть|съесть|покушать|перекус|ужин|обед|завтрак|рецепт)", re.I)
+_FOR_ANOTHER = re.compile(r"(?<![а-яё])(?:кот\w*|кош\w*|корм\w*|гост\w*|для)(?![а-яё])", re.I)
+
+HOW_TO_ANSWER = ("Это открыто тебе, не ей: не пересказывай и не ссылайся на места. Ответ начни с сути, "
+                 "к ней на «ты», запреты соблюдай молча.")
+DISHES = "Назови 3–4 готовых блюда, разных, по её вкусам; состав каждого сверь с запретами."
+
+
+def wants_dishes(text: str) -> bool:
+    return bool(_WHAT_TO_EAT.search(text or "") and not _FOR_ANOTHER.search(text) and not _LIMIT_WORD.search(text))
+
+
+_INNER_NAME = re.compile(r"(?<![a-z])(?:из|в|место|полк\w)\s+[«\"(]?(?:limits|talk|purchases|inventory|food_tastes)(?![a-z])", re.I)
+_ABOUT_HER_AS_THIRD = re.compile(r"(?<![а-яё])(?:она|Кай)\s+(?:не\s+)?(?:ест|пь[её]т|любит)(?![а-яё])|(?:^|[\n:.–-])\s*не\s+(?:ест|пь[её]т|любит)(?![а-яё])",
+                                re.I)
+
+
+def retells(answer: str, looked: Sequence[dict]) -> bool:
+    """The answer shows her what was opened for the agent: a name of a place, or «не ест …» about herself."""
+    if _INNER_NAME.search(answer or ""):
+        return True
+    others = any(c["tool"] == "look_client" or c["input"].get("place") in ("people", "cats") or c["input"].get("about")
+                 for c in looked)
+    return not others and bool(_ABOUT_HER_AS_THIRD.search(answer or ""))
 
 
 def needed_before_answer(said: str, answer: str, looked: Sequence[dict]) -> List[Dict[str, str]]:
@@ -309,6 +337,7 @@ async def _plan(user_id: str, thought: Any, *, tz_offset: int, rules: Sequence[s
     messages: List[Dict[str, Any]] = [{"role": "user", "content": said}]
     last_in = tokens(system + said) + TOOLS_TOKENS
     unanswered = False                                   # an answer was refused and none was accepted since
+    retold: Optional[dict] = None                        # an answer sent back once for its words; better than none
     told_to_write = False                                # an extra answer beside records was sent back once
     if not asked and not thought.links and manner.small_talk(thought.text):
         out["status"] = "small_talk"                     # no model: nothing to keep
@@ -326,10 +355,17 @@ async def _plan(user_id: str, thought: Any, *, tz_offset: int, rules: Sequence[s
         wish = asked_wishlist(thought.text)              # the wishlist lives in the Atelier, not in the purchases
         if wish:
             said += "\n" + await _open(user_id, [wish], out["looked"], LOOK_CHARS)
+        if wants_dishes(thought.text):
+            said += "\n" + await _open(user_id, [{"place": "memory", "shelf": TASTES}], out["looked"]) + "\n" + DISHES
+        said += "\n" + HOW_TO_ANSWER
         messages[0]["content"] = said
         last_in = tokens(system + said) + TOOLS_TOKENS
 
     def done(status: str) -> Dict[str, Any]:
+        nonlocal unanswered
+        if unanswered and retold and not any(a["tool"] == "answer" for a in out["actions"]):
+            out["actions"].append(retold)
+            unanswered, status = False, "planned"
         out["status"] = "no_answer" if unanswered and status != "no_room" else status
         out["actions"] = as_tasks(as_not_bought(out["actions"], thought), thought, tz_offset, now)
         return out
@@ -386,6 +422,11 @@ async def _plan(user_id: str, thought: Any, *, tz_offset: int, rules: Sequence[s
                     unanswered = True
                     refused[c["id"]] = ("ответ не принят: прочитай и ответь заново\n"
                                         + await _open(user_id, need, out["looked"]))
+                    continue
+                if (retold is None and retells(str((c.get("input") or {}).get("text", "")), out["looked"])
+                        and not _is_last(out["calls"], out["in_tokens"], last_in)):
+                    unanswered, retold = True, _action(c)
+                    refused[c["id"]] = f"ответ не принят, перепиши. {HOW_TO_ANSWER}"
                     continue
             action = _action(c)
             if c["name"] == "add_to_list" and not action["input"].get("items"):

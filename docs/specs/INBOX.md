@@ -85,6 +85,7 @@ number of calls, tokens and the price. The state stays `new`; nothing else is wr
 | rules from her answers: `agent_rules`, `/rules`; at most 30; a thought carries those about its things, up to 300 tokens | `brain.rules_block` |
 | a thing done or bought, money, changing and deleting go the old way without a model: the checks of the old entry itself, plus a past verb and a command verb by form; beside them writing to people (not a proof) | `live.old_by_code`, `classifier.old_intent` |
 | a question is never stored: a thought that only asks is not offered the tools that write; a note or a fact out of any question is sent back | `brain.only_asks`, `brain.is_question` |
+| «что приготовить» opens her tastes and asks for 3–4 dishes; an answer that retells the bans or names a place of the map is sent back once, a second one is given as it is | `brain.wants_dishes`, `brain.retells` |
 | a question that names the wishlist has it open before the first call | `atelier_map.asked_wishlist` |
 | new purchases of a thought get a category by one call of the old way's parser; it fails → «Прочее» | `act.new_categories` |
 | the wrong keyboard layout is read as meant, around the addresses | `live._as_meant` |

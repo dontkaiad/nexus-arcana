@@ -252,7 +252,8 @@ async def test_a_question_has_the_bans_from_the_first_call(monkeypatch):
     model = Model(monkeypatch, [use("answer", text="приготовь суп без орехов", fact_ids=[])])
     got = await brain.plan(U, thought("что сварить вечером"))
     assert [a["input"]["text"] for a in got["actions"]] == ["приготовь суп без орехов"] and got["calls"] == 1
-    assert [c["input"] for c in got["looked"]] == [{"place": "talk"}, {"place": "limits"}]
+    assert [c["input"] for c in got["looked"]] == [{"place": "talk"}, {"place": "limits"},
+                                                   {"place": "memory", "shelf": "food_tastes"}]
     said = model.requests[0]["messages"][0]["content"]
     assert "Уже открыто для ответа" in said and "talk :" in said and "limits :" in said
 

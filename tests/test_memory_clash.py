@@ -162,3 +162,11 @@ async def test_the_old_way_of_the_bot_asks_too(world, memory, monkeypatch):  # n
     monkeypatch.setattr(old_way, "parse_and_store", stored)
     await old_way.save_memory(_message(world.bot, BAN, from_bot=False), BAN, U, "☀️ Nexus")
     assert asked == [(U, written)]
+
+
+async def test_tastes_are_opened_without_the_bans(world, memory):  # noqa: F811
+    from core.memory_map import _tastes
+    await memory(BAN)
+    await memory("любит еду поострее")
+    lines = _tastes(U).lines
+    assert "любит еду поострее" in lines and BAN not in lines

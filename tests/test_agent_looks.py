@@ -273,3 +273,39 @@ async def test_the_wishlist_is_open_before_the_first_call(monkeypatch, wardrobe)
     assert {"place": "atelier", "shelf": "wishlist", "query": "одежды"} in [c["input"] for c in got["looked"]]
     await brain.plan(BU, thought("что купить из еды?"))
     assert "Вишлист" not in model.requests[1]["messages"][0]["content"]
+
+
+@pytest.mark.parametrize("text,yes", [("что мне можно приготовить на ужин", True), ("что бы поесть?", True),
+                                      ("что приготовить для гостей?", False), ("чем покормить кота на ужин?", False),
+                                      ("что мне нельзя есть на завтрак?", False), ("где зонт?", False)])
+def test_when_she_asks_for_dishes(text, yes):
+    from nexus.agent import brain
+    assert brain.wants_dishes(text) is yes
+
+
+async def test_a_dinner_is_answered_with_dishes_and_not_with_her_own_bans(monkeypatch):
+    from nexus.agent import brain
+    from tests.test_agent_brain import U as BU, Model, thought, use
+    bad = "Ограничения (из limits):\n- Не ест тыкву."
+    model = Model(monkeypatch, [use("answer", text=bad)], [use("answer", "t2", text="Рис с курицей или омлет.")])
+    got = await brain.plan(BU, thought("что мне можно приготовить на ужин"))
+    said = model.requests[0]["messages"][0]["content"]
+    assert brain.DISHES in said and brain.HOW_TO_ANSWER in said and "food_tastes" not in said.split("Уже открыто")[0]
+    assert [a["input"]["text"] for a in got["actions"]] == ["Рис с курицей или омлет."] and got["calls"] == 2
+
+
+async def test_an_answer_that_retells_twice_is_still_given(monkeypatch):
+    from nexus.agent import brain
+    from tests.test_agent_brain import U as BU, Model, thought, use
+    Model(monkeypatch, [use("answer", text="Кай не ест тыкву.")])
+    got = await brain.plan(BU, thought("что мне можно приготовить на ужин"))
+    assert [a["tool"] for a in got["actions"]] == ["answer"] and got["status"] == "planned" and got["calls"] == 2
+
+
+def test_what_is_a_retelling():
+    from nexus.agent import brain
+    assert brain.retells("Она не ест тыкву, поэтому рис.", []) and brain.retells("Список:\n- Не ест: тыкву", [])
+    for fine in ("Рис с курицей. Тыквы нет, её ты не ешь.", "Из покупок: зонт", "Фильм Talk Radio в заметках"):
+        assert not brain.retells(fine, [])
+    assert not brain.retells("Тучка не ест рыбу", [])
+    assert not brain.retells("- Не ест рыбу", [{"tool": "look", "input": {"place": "cats", "about": "Тучка"}}])

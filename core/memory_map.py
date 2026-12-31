@@ -17,6 +17,9 @@ def _owned(who: str, texts: list) -> list:
     return [f"{who}: {t}" for t in texts]
 
 
+TASTES = "food_tastes"
+
+
 def _whose(block: dict) -> dict:
     who = HER if block.get("about") == "я" else block.get("about") or "чей — не записано"
     return {**block, "about": who, "facts": [{**f, "text": f"{who}: {f['text']}"} for f in block.get("facts", [])]}
@@ -37,7 +40,16 @@ async def _search(user_id: str, **kwargs: Any) -> Any:
     return Listing(lines, f"фактов: {len(lines)}" + (", на полках есть ещё" if cut else "") + ":")
 
 
+def _tastes(user_id: str) -> Any:
+    """What she eats and how, without the bans: those are the place «limits»."""
+    facts = [f.text for f in memory_shelf.fetch(user_id, memory_shelf.Subject("self"), scope(), ["food"])
+             if f"{f.topic}.{f.section}" not in memory_bootstrap.RESTRICTION_SECTIONS and f.offer_unasked]
+    return Listing(facts, "что она ест:") if facts else "вкусов в еде не записано"
+
+
 async def _memory(user_id: str, shelf: str, about: str, query: str) -> Any:
+    if shelf == TASTES:                                                 # opened by code for «что приготовить»
+        return _tastes(user_id)
     if not (shelf or query or about):                                   # level 1: the shelves
         counts = {t["topic"]: t["count"] for t in memory_shelf.count_map(user_id, scope())["topics"]}
         return "полки (shelf — код): " + ", ".join(
