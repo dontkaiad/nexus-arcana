@@ -62,9 +62,18 @@ def _haystack(item: Dict[str, Any]) -> List[str]:
     return [stem(w) for w in re.findall(r"[\w-]+", text.casefold().replace("ё", "е"))]
 
 
-def _found(item: Dict[str, Any], wanted: List[str]) -> bool:
-    words = _haystack(item)
+def matches(text: str, wanted: List[str]) -> bool:
+    """Every stem is met by some word of the text, whatever its ending."""
+    words = [stem(w) for w in re.findall(r"[\w-]+", str(text or "").casefold().replace("ё", "е"))]
+    return _all_met(words, wanted)
+
+
+def _all_met(words: List[str], wanted: List[str]) -> bool:
     return all(any(w.startswith(s) or (len(w) >= 4 and s.startswith(w)) for w in words) for s in wanted)
+
+
+def _found(item: Dict[str, Any], wanted: List[str]) -> bool:
+    return _all_met(_haystack(item), wanted)
 
 
 def _order(item: Dict[str, Any]) -> tuple:

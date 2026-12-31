@@ -69,6 +69,8 @@ async def run(user_id: str, name: str, args: Dict[str, Any], *, cap: int) -> str
             out = [{k: v for k, v in x.items() if k != CLIENT_MARK} for x in out]
         else:
             llm_fallback.keep_home()
+    if isinstance(out, module_map.Listing):
+        return out.text(cap)
     if out == []:
         out = "ничего не нашлось"
     text = out if isinstance(out, str) else json.dumps(out, ensure_ascii=False, default=str)
