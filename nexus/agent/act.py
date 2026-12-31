@@ -13,7 +13,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from core.record_card import plain, record_card
 from nexus.handlers.tasks import named_reminder, task_card
-from core import atelier, categories, deeds, list_manager, llm_budget, llm_fallback, mcp_lists, mcp_memory, mcp_tasks, models
+from core import atelier, categories, deeds, list_manager, llm_budget, llm_fallback, mcp_lists, mcp_memory, mcp_tasks, memory_secrets, models
 from core.atelier import care_list
 from core.classifier import _haiku_task_category
 from core.repeat_words import first_run, read_before, read_repeat, strip, unsupported
@@ -22,10 +22,12 @@ from core.lists_parser import parse_buy_text
 from core.memory_map import scope
 from core.option_helper import strip_emoji
 from core.repos import pg_nexus_lists_mcp_repo as lists_repo
+from core.repos import pg_people_repo
 from nexus.agent.money import shown, sums
 from nexus.repos import agent_repo
 from nexus.note_tags import pick_tags
 from nexus.repos.pg_notes_repo import PgNotesRepo
+
 
 logger = logging.getLogger("nexus.agent")
 
@@ -54,6 +56,7 @@ class Ctx:
     spoken_at: Optional[datetime] = None   # when the words were first said: money is dated by it
     merges: List[Dict[str, Any]] = field(default_factory=list)    # «объединить?» of Memory: asked after the reply
     new_facts: List[Any] = field(default_factory=list)           # checked against her bans after the reply
+    whom: Optional[Tuple[str, Dict[str, Optional[dict]]]] = None   # «о ком это?» and what each button then does
     sole_task: bool = False        # the thought holds one task: its repeat and «напомни за» are read from all the words
 
 
@@ -294,13 +297,46 @@ async def add_to_list(ctx: Ctx, args: Dict[str, Any]) -> str:
     return "\n".join(parts)
 
 
+NOT_IN_MEMORY = "В память не записал"
+AS_NOTE = "Записать заметкой"
+
+
+def _named(about: str, fact: str) -> str:
+    """The fact with whom it is about, for where it is kept without a card."""
+    return fact if about == "я" or about.casefold() in fact.casefold() else f"{about}: {fact}"
+
+
+def _whom(about: str, fact: str, candidates: List[dict]) -> Tuple[str, Dict[str, Optional[dict]]]:
+    """Several cards answer to the name: a button for each, done by code (live._chosen)."""
+    choices: Dict[str, Optional[dict]] = {}
+    for c in candidates[:4]:
+        cat = c["type"] == "cat"
+        card = {} if cat else pg_people_repo.get_person(c["user_id"], int(c["id"])) or {}
+        who = card.get("relation") or card.get("about") or ""
+        label = f"{'кот ' if cat else ''}{c['name']}" + (f" · {who}" if who else "")
+        label = label[:36] if label[:36] not in choices else f"{label[:30]} №{len(choices) + 1}"
+        choices[label] = {"what": "fact", "about": about, "fact": fact, "cat_id" if cat else "person_id": int(c["id"])}
+    choices[AS_NOTE] = {"what": "fact_note", "text": _named(about, fact)}
+    return f"{NOT_IN_MEMORY}: с именем «{about}» несколько. О ком это: «{fact}»?", choices
+
+
 async def remember(ctx: Ctx, args: Dict[str, Any]) -> str:
     fact = _title(args.get("fact"))
+    about = str(args.get("about") or "я").strip() or "я"
+    ids = {k: args[k] for k in ("person_id", "cat_id") if args.get(k)}          # her choice under «о ком это?»
     try:
-        res = await mcp_memory.remember(ctx.user_id, fact=fact, about=str(args.get("about") or "я"), scope=scope())
-    except mcp_memory.McpMemoryError:
-        # a namesake, the data of a client, a fact Memory does not take: the words are not lost
-        return "В память не записал. " + await add_note(ctx, fact)
+        res = await mcp_memory.remember(ctx.user_id, fact=fact, about=about, scope=scope(), **ids)
+    except mcp_memory.McpMemoryError as e:
+        if e.code == "secret":                                    # neither Memory nor a note keeps it
+            return memory_secrets.reply(memory_secrets.find(fact) or "секрет")
+        if e.code == "ambiguous_person" and ctx.whom is None:
+            ctx.whom = _whom(about, fact, [{**c, "user_id": ctx.user_id} for c in e.candidates or []])
+            return ""
+        if e.code in ("unknown_person", "ambiguous_person"):
+            why = "такой карточки нет" if e.code == "unknown_person" else "с таким именем несколько"
+            return f"{NOT_IN_MEMORY}: {why}. " + await add_note(ctx, _named(about, fact))
+        # the data of a client, a fact Memory does not take: the words are not lost
+        return f"{NOT_IN_MEMORY}. " + await add_note(ctx, fact)
     if res["status"] == "unknown":
         return f"{FAILED_MARK} Ателье не ответило, не знаю, записалось ли: {escape(res['fact'])}"
     if res["undo_id"] is not None:                                  # None: the Atelier already had this line

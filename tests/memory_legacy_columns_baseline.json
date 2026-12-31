@@ -519,7 +519,9 @@
   "person_id": 2
  },
  "nexus/agent/act.py": {
+  "cat_id": 2,
   "category": 10,
+  "person_id": 2,
   "scope": 1
  },
  "nexus/agent/changes.py": {

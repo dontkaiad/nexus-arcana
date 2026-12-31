@@ -17,7 +17,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from core.record_card import say_in_place
-from core import faces, llm_budget, llm_fallback, manner
+from core import faces, llm_budget, llm_fallback, manner, memory_secrets
 from core.budget_lines import fixed_line
 from core.classifier import about_plan, asks_budget, about_ledger, about_memory, buys_with_price, only_records, plain_money, old_intent, reads_task_by_code
 from core.date_extract import parse_when
@@ -228,11 +228,29 @@ async def run(chat: int, batch: List[tuple]) -> None:
             thought = await agent_repo.get(user_id, thought_id)
             ids = {m.message_id for m, _t, _u in held}
             thought.parts = [p for p in thought.parts if p.message_id in ids]
+            held = await _without_secrets(thought, held)
+            if not held:
+                await agent_repo.move(user_id, thought_id, "placed", frm=("unsorted",), result={"status": "secret"})
+                continue
+            msg, words = held[-1][0], "\n".join(t for _m, t, _u in held)
             _read_as_meant(thought)
             await work(msg, user_id, thought, held)
         except Exception as e:  # noqa: BLE001
             logger.warning("agent thought failed (%s)", type(e).__name__)
             await _failed(msg, words)
+
+
+async def _without_secrets(thought, held: List[tuple]) -> List[tuple]:
+    """A password is read by no model and written nowhere, a note included: she is told, the other messages go on."""
+    rest = []
+    for msg, text, user_id in held:
+        kind = memory_secrets.find(text)
+        if kind:
+            await msg.answer(memory_secrets.reply(kind))
+        else:
+            rest.append((msg, text, user_id))
+    thought.parts = [p for p in thought.parts if p.text != SECRET_MARK]
+    return rest
 
 
 async def _thought_of(user_id: str, chat: int, message_id: int) -> Optional[int]:
@@ -404,8 +422,17 @@ async def _finish(msg, user_id: str, thought, ctx: act.Ctx, result: Dict[str, An
             answered = True
             lines.append(escape(str(args.get("text") or "")))
         else:
-            lines.append(await act.do(ctx, a["tool"], args))
-            kinds_written.append(_REMARK_ON.get(a["tool"], ""))
+            line = await act.do(ctx, a["tool"], args)
+            lines.append(line)
+            if not line.startswith(act.NOT_IN_MEMORY):                  # no «учту» under what was not remembered
+                kinds_written.append(_REMARK_ON.get(a["tool"], ""))
+    if ctx.whom:
+        ask, choices = ctx.whom
+        if question:                                                    # one question per reply: the fact waits as a note
+            lines.append(await act.do(ctx, "add_note", {"text": choices[act.AS_NOTE]["text"]}))
+        else:
+            question, result = (ask, list(choices)), {**result, "pending": choices}
+        ctx.whom = None
     lines = [line for line in lines if line]
     # one record and nothing else to say: now and then a word of his under it
     if len(lines) == 1 and kinds_written and not question and not any(act.FAILED_MARK in line for line in lines):
@@ -574,6 +601,9 @@ async def _link_reply(msg, user_id: str, thought_id: int, sent) -> None:
 
 async def answer(msg, user_id: str, thought_id: int, choice: str) -> None:
     """Her answer to the one question, by a button or in words. A second press finds the question closed."""
+    if memory_secrets.find(choice):                                     # the question stays open
+        await msg.answer(memory_secrets.reply(memory_secrets.find(choice)))
+        return
     if not await agent_repo.move(user_id, thought_id, "unsorted", frm=("asked",)):
         return
     thought = await agent_repo.get(user_id, thought_id)
@@ -635,7 +665,9 @@ async def _chosen(msg, user_id: str, thought, choice: str) -> bool:
     ctx = await _context(msg, user_id, thought)
     lines: List[str] = [] if todo else ["Ничего не менял."]
     result, question = {"mode": "live"}, None
-    if todo:
+    if todo and todo["what"] in ("fact", "fact_note"):
+        lines.append(await act.do(ctx, "remember" if todo["what"] == "fact" else "add_note", todo))
+    elif todo:
         if todo["what"] == "money":
             doing = money.run(ctx, msg, todo)
         elif todo["what"] == "plan":
@@ -648,6 +680,7 @@ async def _chosen(msg, user_id: str, thought, choice: str) -> bool:
         if got.question:
             question, result["pending"] = (got.question, list(got.choices)), got.choices
     await _send(msg, user_id, thought, lines, question=question, result=result, in_place=place_of)
+    await _ask_about_facts(msg, ctx)
     return True
 
 
