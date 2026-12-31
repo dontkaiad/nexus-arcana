@@ -43,8 +43,8 @@ each other could stand side by side for good.
 ### Facts that disagree
 
 7. **Inside a section** a new fact meets up to five of the nearest by meaning (cosine from 0.72), not by age: the same → no
-   second record; a detail → added; a changed value → the old one goes to history; unsure → a question. An allergy or a
-   ban is not retired by the model.
+   second record; a detail → added; a changed value → the old one goes to history; unsure → a question. An allergy is
+   never retired by the model; a plain «не ем» can be, by a newer fact of its own section, with «было: …» and «Вернуть».
 8. **Whatever was changed is said**: «было: …», with «Вернуть». «Объединить?» comes in its own message.
 9. **A new like is checked against all her allergies and bans**, whatever their section and age
    (`core/memory_clash.py`). The cheap model answers one question: which ban is touched and why. Code decides who is
