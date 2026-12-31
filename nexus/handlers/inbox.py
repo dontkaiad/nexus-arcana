@@ -20,6 +20,7 @@ logger = logging.getLogger("nexus.inbox")
 
 MAX_LINKS = 5
 _tasks: set = set()
+_rows: dict = {}             # (chat, message) → set when its row is in the database, before any page is opened
 
 
 def enabled() -> bool:
@@ -78,6 +79,8 @@ class _Part:
 
     def _spawn(self, coro_factory) -> None:
         previous = self._last
+        key = (self.msg.chat.id, self.msg.message_id)
+        _rows.setdefault(key, asyncio.Event())
 
         async def run():
             if previous is not None:
@@ -86,6 +89,8 @@ class _Part:
                 await coro_factory()
             except Exception as e:  # noqa: BLE001 — the inbox never breaks the reply
                 logger.warning("inbox write failed (%s)", type(e).__name__)
+            finally:
+                _stored(key)
 
         self._last = asyncio.get_running_loop().create_task(run())
         _tasks.add(self._last)
@@ -97,6 +102,7 @@ class _Part:
         sent = msg.date if isinstance(msg.date, datetime) else datetime.now(timezone.utc)
         thought = await inbox_repo.put_part(
             self.user_id, msg.chat.id, msg.message_id, sent, self.source, self.foreign, words)
+        _stored((msg.chat.id, msg.message_id))
         if links and thought is not None:
             await self._open(thought, links)
 
@@ -159,6 +165,19 @@ def take(msg, user_id: str, source: str, words: Optional[str] = None) -> Optiona
     except Exception as e:  # noqa: BLE001
         logger.warning("inbox intake failed (%s)", type(e).__name__)
         return None
+
+
+def _stored(key: tuple) -> None:
+    row = _rows.pop(key, None)
+    if row is not None:
+        row.set()
+
+
+async def stored(chat_id: int, message_id: int) -> None:
+    """Waits for the row of one message only: not for the writes of others, not for the pages."""
+    row = _rows.get((chat_id, message_id))
+    if row is not None:
+        await row.wait()
 
 
 async def drain() -> None:

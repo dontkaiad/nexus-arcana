@@ -86,7 +86,8 @@ async def test_a_look_is_run_and_its_result_goes_back(monkeypatch):
     model = Model(monkeypatch, [use("look", place="purchases", query="корм")],
                   [use("leave_to_old")])
     got = await brain.plan(U, thought("корм уже в списке?"))
-    assert got["calls"] == 2 and got["looked"] == [{"tool": "look", "input": {"place": "purchases", "query": "корм"}}]
+    assert got["calls"] == 2 and [c["input"] for c in got["looked"]] == [
+        {"place": "talk"}, {"place": "limits"}, {"place": "purchases", "query": "корм"}]
     turns = model.requests[1]["messages"]
     assert [m["role"] for m in turns] == ["user", "assistant", "user"]
     assert turns[2]["content"][0] == {"type": "tool_result", "tool_use_id": "t1", "content": "ничего не нашлось"}
@@ -247,14 +248,21 @@ def test_an_outside_agent_has_no_client_side():
         assert "client_side" not in path.read_text(), path
 
 
-async def test_an_answer_about_food_waits_for_the_bans(monkeypatch):
+async def test_a_question_has_the_bans_from_the_first_call(monkeypatch):
+    model = Model(monkeypatch, [use("answer", text="приготовь суп без орехов", fact_ids=[])])
+    got = await brain.plan(U, thought("что сварить вечером"))
+    assert [a["input"]["text"] for a in got["actions"]] == ["приготовь суп без орехов"] and got["calls"] == 1
+    assert [c["input"] for c in got["looked"]] == [{"place": "talk"}, {"place": "limits"}]
+    said = model.requests[0]["messages"][0]["content"]
+    assert "Уже открыто для ответа" in said and "talk :" in said and "limits :" in said
+
+
+async def test_words_asked_without_a_question_still_wait_for_the_bans(monkeypatch):
     model = Model(monkeypatch, [use("answer", text="приготовь суп", fact_ids=[])],
                   [use("answer", "t2", text="приготовь суп без орехов", fact_ids=[])])
-    got = await brain.plan(U, thought("что приготовить на ужин"))
+    got = await brain.plan(U, thought("придумай мне ужин"))
     assert [a["input"]["text"] for a in got["actions"]] == ["приготовь суп без орехов"] and got["calls"] == 2
-    assert [c["input"] for c in got["looked"]] == [{"place": "talk"}, {"place": "limits"}]
-    said = model.requests[1]["messages"][-1]["content"][0]["content"]
-    assert said.startswith("ответ не принят")
+    assert model.requests[1]["messages"][-1]["content"][0]["content"].startswith("ответ не принят")
 
 
 def test_what_an_answer_requires():
@@ -372,12 +380,12 @@ def test_whoever_was_looked_up_by_any_route_needs_their_bans():
         assert brain.needed_before_answer(words, "", [talk, hers, done(place="cats", about="Тучка")]), words
 
 
-async def test_after_a_look_at_a_cat_her_own_bans_are_still_opened(monkeypatch):
-    Model(monkeypatch, [use("look", place="cats", about="Тучка")], [use("answer", text="суп", fact_ids=[])],
-          [use("answer", "t2", text="суп без орехов", fact_ids=[])])
-    got = await brain.plan(U, thought("что приготовить"))
-    assert {"tool": "look", "input": {"place": "limits"}} in got["looked"]
-    assert [a["input"]["text"] for a in got["actions"]] == ["суп без орехов"] and got["status"] == "planned"
+async def test_after_a_look_at_a_cat_the_bans_of_both_are_there(monkeypatch):
+    model = Model(monkeypatch, [use("look", place="cats", about="Тучка")], [use("answer", text="суп", fact_ids=[])])
+    got = await brain.plan(U, thought("чем накормить Тучку"))
+    assert [c["input"] for c in got["looked"]] == [
+        {"place": "talk"}, {"place": "limits"}, {"place": "cats", "about": "Тучка"}, {"place": "limits", "about": "тучка"}]
+    assert "limits тучка" in model.requests[1]["messages"][-1]["content"][-1]["content"] and got["calls"] == 2
 
 
 @pytest.fixture
@@ -414,7 +422,7 @@ async def test_a_thought_that_no_longer_fits_stops_before_paying_and_says_so(mon
     monkeypatch.setattr(look, "run", huge)
     model = Model(monkeypatch, [use("answer", text="вот", fact_ids=[])])
     got = await brain.plan(U, thought("что приготовить"))
-    assert len(model.requests) == 1 and got["status"] == "no_room" and got["actions"] == []
+    assert model.requests == [] and got["status"] == "too_long" and got["actions"] == []
 
 
 async def test_the_arcana_mark_needs_a_client_side_that_came_back(monkeypatch):
@@ -439,7 +447,7 @@ async def test_bans_are_never_cut_and_other_results_say_they_were(monkeypatch):
 async def test_the_last_call_gets_what_an_answer_requires(monkeypatch):
     model = Model(monkeypatch, [use("look", place="words", query="а")], [use("look", place="words", query="б")],
                   [use("look", place="words", query="в")], [use("answer", text="вот", fact_ids=[])])
-    got = await brain.plan(U, thought("что приготовить на ужин"))
+    got = await brain.plan(U, thought("придумай мне ужин"))
     assert got["status"] == "planned" and got["calls"] == 4 and got["actions"][0]["tool"] == "answer"
     assert "перед ответом" in model.requests[3]["messages"][-1]["content"][-1]["content"]
 
@@ -468,3 +476,16 @@ async def test_a_question_is_not_stored_it_is_asked_for_an_answer(monkeypatch):
 @pytest.mark.parametrize("words", ["что-то надо решить с балконом", "полка над батареей", "когда-нибудь выучить шпагат"])
 def test_a_thought_is_not_taken_for_a_question(words):
     assert not brain.is_question(words)
+
+
+async def test_her_allergy_is_in_front_of_the_model_for_any_question_about_food(monkeypatch):
+    """Whatever the words of the question, the allergy is in the first request: it cannot be lost."""
+    async def places(user_id, name, args, *, cap):
+        return "аллергия на клубнику" if args.get("place") == "limits" else "ничего"
+
+    monkeypatch.setattr(look, "run", places)
+    for words in ("что сварить вечером?", "чем перекусить", "что взять в кафе?", "подскажи десерт"):
+        model = Model(monkeypatch, [use("answer", text="каша", fact_ids=[])])
+        got = await brain.plan(U, thought(words))
+        assert "аллергия на клубнику" in model.requests[0]["messages"][0]["content"], words
+        assert got["status"] == "planned" and got["calls"] == 1

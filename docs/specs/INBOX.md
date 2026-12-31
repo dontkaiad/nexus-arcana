@@ -64,7 +64,7 @@ number of calls, tokens and the price. The state stays `new`; nothing else is wr
 ## The agent at work
 
 `nexus/agent/live.py`, off unless env `AGENT_KINDS` names a kind (`notes, links, tasks, lists, facts, questions`) and
-`NEXUS_INBOX` is on. `process_text` gives it the message; after 7 quiet seconds it takes the thoughts the inbox made (state
+`NEXUS_INBOX` is on. `process_text` gives it the message; after 7 quiet seconds (2 for a single message that is a finished question, `live.finished_question`) it takes the thoughts the inbox made (state
 `unsorted` from then on, so nothing later joins them) and runs the same brain.
 
 | Rule | Where |
@@ -75,6 +75,8 @@ number of calls, tokens and the price. The state stays `new`; nothing else is wr
 | an answer to the question is paid only while the agent is on and under its ceiling | `live.answer` |
 | undo says what stayed (bought, changed by her, too old) and why | `act.undo` |
 | a reply to the agent's message edits the one task it made | `live._link_reply` |
+| how to talk and her allergies and bans are opened before the first call for a question; the bans of others it asks about, after the look | `brain.needed_before_answer` |
+| a taken message is marked «held» as soon as its own row is written; the sweep tells of the ones never answered, with the agent off too | `live._hold`, `live.sweep` |
 | writes go through the existing checks and actions; a task is created by `core/task_create.py`, which the MCP route uses too | `nexus/agent/act.py` |
 | every record keeps its thought: `agent_writes`; «↩️ Вернуть» takes them back once | `act.undo` |
 | the reply is one line per record really written; the «done» reaction follows the write | `live._send` |

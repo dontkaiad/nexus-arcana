@@ -294,6 +294,15 @@ async def _plan(user_id: str, thought: Any, *, tz_offset: int, rules: Sequence[s
         out.update(status="planned", actions=[await _own_limits(user_id)])
         return out
 
+    # a question will be answered in words: what such an answer requires is opened now, not after a refused answer
+    wants_words = not asked and has_own_words(thought.parts) and bool(
+        is_question(thought.text) or _ASKS.search(thought.text))
+    if wants_words:
+        need = needed_before_answer(thought.text, "", out["looked"])
+        said += "\n\nУже открыто для ответа, второй раз не открывай:\n" + await _open(user_id, need, out["looked"])
+        messages[0]["content"] = said
+        last_in = tokens(system + said) + TOOLS_TOKENS
+
     def done(status: str) -> Dict[str, Any]:
         out["status"] = "no_answer" if unanswered and status != "no_room" else status
         out["actions"] = as_tasks(as_not_bought(out["actions"], thought), thought, tz_offset, now)
@@ -380,8 +389,8 @@ async def _plan(user_id: str, thought: Any, *, tz_offset: int, rules: Sequence[s
                 text = refused.get(c["id"], "принято")
             results.append({"type": "tool_result", "tool_use_id": c["id"], "content": text})
         added = o + tokens("".join(r["content"] for r in results))
-        if looks and _is_last(out["calls"], out["in_tokens"], last_in + added):
-            # nothing can be opened after this turn: what an answer requires goes along now
+        if looks and (wants_words or _is_last(out["calls"], out["in_tokens"], last_in + added)):
+            # the bans of whom was just looked up, for a question about food; or nothing can be opened after this turn
             need = needed_before_answer(thought.text, "", out["looked"])
             if need:
                 results[-1]["content"] += "\n\nперед ответом:\n" + await _open(user_id, need, out["looked"])

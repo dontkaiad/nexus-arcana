@@ -32,6 +32,13 @@ from nexus.repos import agent_repo
 logger = logging.getLogger("nexus.agent")
 
 WAIT = 7.0                                   # the window of the inbox is 6 seconds
+ASKED_WAIT = 2.0                             # one message that is a finished question: an answer is waited for
+
+
+def finished_question(text: str) -> bool:
+    """«?» at the end, or a short message that opens with a question word and does not break off."""
+    said = text.strip()
+    return said.endswith("?") or brain.is_question(said) and len(said.split()) <= 8 and said[-1] not in ",:;-—…"
 KINDS = ("notes", "links", "tasks", "lists", "facts", "questions", "changes", "memory", "money", "debts", "budget")
 KIND_OF = {"add_task": "tasks", "add_note": "notes", "add_to_list": "lists", "remember": "facts", "answer": "questions",
            "change": "changes",
@@ -145,20 +152,22 @@ async def take(msg, text: str, user_id: str) -> bool:
     old = _timers.pop(chat, None)
     if old:
         old.cancel()
-    _timers[chat] = asyncio.get_running_loop().create_task(_later(chat))
+    alone = len(_waiting[chat]) == 1              # a thought sent in pieces is still waited for whole
+    wait = ASKED_WAIT if alone and finished_question(text) else WAIT
+    _timers[chat] = asyncio.get_running_loop().create_task(_later(chat, wait))
     return True
 
 
 async def _hold(user_id: str, chat_id: int, message_id: int) -> None:
     try:
-        await inbox.drain()
+        await inbox.stored(chat_id, message_id)       # the mark must not wait for anything that a restart can outlive
         await agent_repo.hold(user_id, chat_id, message_id)
     except Exception as e:  # noqa: BLE001
         logger.warning("agent hold failed (%s)", type(e).__name__)
 
 
-async def _later(chat: int) -> None:
-    await asyncio.sleep(WAIT)
+async def _later(chat: int, wait: float) -> None:
+    await asyncio.sleep(wait)
     _timers.pop(chat, None)                  # a message sent from here on starts a new wait
     batch = _waiting.pop(chat, [])
     if batch:
@@ -188,8 +197,8 @@ async def _failed(msg, words: str) -> None:
 
 async def drain() -> None:
     """Waits for the timers and the work in flight (tests)."""
-    while _holding or _timers or _running:
-        await asyncio.gather(*list(_holding), *list(_timers.values()), *list(_running), return_exceptions=True)
+    while pending := [t for t in (*_holding, *_timers.values(), *_running) if not t.done()]:
+        await asyncio.wait(pending)
 
 
 async def run(chat: int, batch: List[tuple]) -> None:
@@ -198,12 +207,22 @@ async def run(chat: int, batch: List[tuple]) -> None:
     groups: Dict[Optional[int], List[tuple]] = {}
     for msg, text, user_id in batch:
         groups.setdefault(await _thought_of(user_id, chat, msg.message_id), []).append((msg, text, user_id))
+    # «unsorted» until something is written: no later message joins it, and a crash leaves it in the pile. Taken before
+    # the pages are waited for: a message sent meanwhile starts its own thought instead of joining this one too late
+    taken: Dict[Optional[int], bool] = {}
+    for thought_id, held in groups.items():
+        try:
+            taken[thought_id] = thought_id is not None and await agent_repo.move(
+                held[-1][2], thought_id, "unsorted", frm=("new",))
+        except Exception as e:  # noqa: BLE001
+            logger.warning("agent take failed (%s)", type(e).__name__)
+            taken[thought_id] = False
+    await inbox.drain()                                   # the pages of the links, which the agent reads
     for thought_id, held in groups.items():
         msg, user_id = held[-1][0], held[-1][2]
         words = "\n".join(t for _m, t, _u in held)
         try:
-            # «unsorted» until something is written: no later message joins it, and a crash leaves it in the pile
-            if thought_id is None or not await agent_repo.move(user_id, thought_id, "unsorted", frm=("new",)):
+            if not taken[thought_id]:
                 await _old(held)
                 continue
             thought = await agent_repo.get(user_id, thought_id)
@@ -728,9 +747,10 @@ async def sort_kept(msg, user_id: str, thought_id: int, code: str, *, in_place: 
 
 
 async def sweep(bot) -> int:
-    """Thoughts whose reply was lost to a restart: she is told, with her words. Never raises."""
+    """Thoughts whose reply was lost to a restart: she is told, with her words. Never raises. Also with the agent switched
+    off since: a rollback must not forget what it was holding."""
     try:
-        if not enabled():
+        if not inbox.enabled():
             return 0
         forgotten = await agent_repo.forgotten()
         for t in forgotten:
