@@ -164,6 +164,7 @@ EXPECTED = """
 1 callback_query cb_mem_cancel
 1 callback_query cb_memall
 1 callback_query on_callback
+1 callback_query on_callback
 1 callback_query _cb_mem_route
 1 callback_query cb_mcp_mem_undo
 1 callback_query cb_mcp_obs
