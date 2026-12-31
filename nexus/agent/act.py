@@ -52,6 +52,7 @@ class Ctx:
     backup: bool = False           # it was planned on the backup provider
     written: bool = False
     spoken_at: Optional[datetime] = None   # when the words were first said: money is dated by it
+    merges: List[Dict[str, Any]] = field(default_factory=list)    # «объединить?» of Memory: asked after the reply
     sole_task: bool = False        # the thought holds one task: its repeat and «напомни за» are read from all the words
 
 
@@ -303,8 +304,13 @@ async def remember(ctx: Ctx, args: Dict[str, Any]) -> str:
         return f"{FAILED_MARK} Ателье не ответило, не знаю, записалось ли: {escape(res['fact'])}"
     if res["undo_id"] is not None:                                  # None: the Atelier already had this line
         await _wrote(ctx, "fact", res["undo_id"], res["fact"])
-    tail = "жду подтверждения" if res["status"] == "pending" else ""
-    return record_card(res["fact"], res["about"], tail)
+    if res.get("proposal_id"):
+        ctx.merges.append({"proposal_id": res["proposal_id"], "fact": res["fact"], "old_fact": res["old_fact"]})
+    tail = "жду подтверждения" if res["status"] == "pending" else "это уже было" if res.get("duplicate") or res.get("updated") else ""
+    card = record_card(res["fact"], res["about"], tail)
+    # an older fact was changed: she sees what it said, and «Вернуть» brings it back
+    was = "было (ушло в историю)" if res.get("replaced") else "дописал к тому, что уже было" if res.get("merged") else ""
+    return f"{card}\n{was}: {escape(_title(res['old_fact']), quote=False)}" if was else card
 
 
 async def do(ctx: Ctx, name: str, args: Dict[str, Any]) -> str:

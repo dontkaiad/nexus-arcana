@@ -209,6 +209,14 @@ _ALLOWED = {"undo": {"detail": "accepted", "replace": "accepted", "merge": "acce
             "keep": {"replace": "accepted"}, "merge": {"merge": "pending"}, "separate": {"merge": "pending"}}
 
 
+def merged_away(c, user_id: str, memory_id: int) -> bool:
+    """Did the owner accept «Объединить» for this fact, so that its words are in the older one now."""
+    return c.execute(text(
+        "SELECT 1 FROM memory_proposals p JOIN memory_proposal_kinds k ON k.id = p.kind_id "
+        "JOIN memory_proposal_statuses s ON s.id = p.status_id WHERE p.user_id = :u AND k.code = 'merge' "
+        "AND s.code = 'accepted' AND p.payload->>'new_id' = :i LIMIT 1"), {"u": user_id, "i": str(memory_id)}).first() is not None
+
+
 def decide(user_id: str, proposal_id: int, action: str) -> Dict[str, Any]:
     """undo | keep (both facts after a replacement) | merge | separate.
     → {outcome: done | already | not_found | changed_since, kind, reindex: [ids]}."""

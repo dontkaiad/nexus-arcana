@@ -124,6 +124,8 @@ def undo_write(user_id: str, write_id: int) -> Dict[str, Any]:
         if not m:
             return {"outcome": "not_found"}
         if w.op == "created":
+            if pg_memory_proposals_repo.merged_away(c, user_id, w.memory_id):     # its words are in another fact now: «taken back» would be untrue
+                return {"outcome": "changed_since", **base}
             if not m.is_archived:
                 if m.fact_text != w.fact_after:
                     return {"outcome": "changed_since", **base}
