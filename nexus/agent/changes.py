@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 from core import deeds, location, mcp_lists, memory, tz_change
+from core.duration import format_duration, parse_duration_minutes
 from core.date_extract import apply_daypart, parse_when
 from core.location import resolve_offset
 from core.record_card import record_card
@@ -17,7 +18,7 @@ from core.repos.memory_repo import MemoryRepo
 from nexus.repos.pg_notes_repo import PgNotesRepo
 
 # what can be done to what; anything else is left to the old way
-ALLOWED = {"task": ("done", "move", "cancel", "rename", "tag"), "buy": ("done", "delete"), "have": ("delete",),
+ALLOWED = {"task": ("done", "move", "cancel", "rename", "tag", "duration"), "buy": ("done", "delete"), "have": ("delete",),
            "note": ("tag", "delete"), "memory": ("forget", "fix"), "zone": ("set",)}
 YES, NO = "Да", "Оставить"
 OPTIONS_MAX = 4
@@ -247,6 +248,14 @@ async def _task(ctx, record: Found, todo: dict, sure: bool) -> Outcome:
             return _not_done(record)
         verb, tail_line = "отменено", ["встреча отменена" if res.meeting_cancelled else
                                        "встреча осталась" if res.meeting_stays else ""]
+    elif op == "duration":
+        minutes = parse_duration_minutes(str(todo.get("new_title") or ""))
+        if not minutes or not re.search(re.escape(str(todo.get("new_title")).strip()), f"{ctx.text}\n{ctx.heard}", re.I):
+            return Outcome(f"Не понял, сколько длится: {_esc(record.title)}. Ничего не менял.", failed=True)
+        res = await deeds.edit(record.id, chat_id=ctx.chat_id, tz_offset=ctx.tz_offset, duration=minutes, **who)
+        if res.outcome != "edited":
+            return _not_done(record)
+        verb, tail_line = "изменено", [f"длится {format_duration(minutes)}"]
     else:                                                     # rename, tag
         fields = {"title": todo.get("new_title")} if op == "rename" else \
             {"category": todo.get("category"), "priority": todo.get("priority")}

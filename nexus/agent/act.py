@@ -18,10 +18,12 @@ from core.atelier import care_list
 from core.classifier import _haiku_task_category
 from core.repeat_words import first_run, read_before, read_repeat, strip, unsupported
 from core.date_extract import apply_daypart, parse_when
+from core.duration import format_duration, parse_duration_minutes
 from core.lists_parser import parse_buy_text
 from core.memory_map import scope
 from core.option_helper import strip_emoji
 from core.repos import pg_nexus_lists_mcp_repo as lists_repo
+from core.repos.lists_repo import ListsRepo
 from core.repos import pg_people_repo
 from nexus.agent.money import shown, sums
 from nexus.repos import agent_repo
@@ -69,6 +71,18 @@ def _small_call(ctx: Ctx):
         yield
 
 
+_SPAN = r"(?:\d+(?:[.,]\d+)?\s*(?:часа|часов|час|ч|минуты|минуту|минут|мин)\b|полчаса\b|час\b)"
+# «на два часа» is how long only when no «дня», «утра», «раньше» follows: those are a time of day or a shift
+_LASTS = re.compile(r"(?:\bдлител\w*|\bпродолжительност\w*|\bдлится|\bпродлится|\bзайм[её]т|(?<!перенести )(?<!перенеси )\bна)"
+                    rf"[\s:]+((?:{_SPAN}\s*)+)(?!\s*(?:дня|утра|вечера|ночи|раньше|позже|:))", re.I)
+
+
+def _lasts(words: str) -> Tuple[Optional[int], str]:
+    """How long the task takes, when she said it, and the words said for it. Read by code."""
+    found = _LASTS.search(words or "")
+    return (parse_duration_minutes(found.group(1).strip()), found.group(0).strip()) if found else (None, "")
+
+
 def _title(raw: str) -> str:
     return " ".join(str(raw or "").split())[:TITLE_MAX]
 
@@ -102,6 +116,43 @@ async def add_note(ctx: Ctx, text: str, to: str = "notes", *, whole: bool = True
     await _wrote(ctx, "note", note_id, title)
     where = NOTE_PLACES.get(to, NOTE_PLACES["notes"])
     return record_card(title, where if to in NOTE_TAGS else f"{where}: {', '.join(plain(t) for t in tags)}")
+
+
+@dataclass
+class Twin:
+    """The same task is already open with another time: she says whether to move it or to keep both (#817)."""
+    task: Any
+    args: Dict[str, Any]
+    sole: bool
+
+    def fallback(self) -> Tuple[str, Dict[str, Any]]:
+        return "add_task", {**self.args, "twin": "ok"}
+
+    def question(self) -> Tuple[str, Dict[str, Optional[dict]]]:
+        move = {"what": "task", "op": "move", "which": self.task.title, "id": str(self.task.id),
+                "when_words": self.args.get("when_words") or self.args.get("remind_words") or ""}
+        return (f"Такое дело уже есть: «{escape(self.task.title)}» ({_day(self.task.deadline or self.task.reminder)}). "
+                "Перенести его или записать второе?",
+                {"Перенести то": move, "Записать второе": {"what": "task_new", "args": self.fallback()[1], "sole": self.sole},
+                 "Не записывать": None})
+
+
+def _day(moment: str) -> str:
+    if not moment:
+        return "без срока"
+    clock = f" {moment[11:16]}" if len(moment) > 10 and moment[11:16] != "00:00" else ""
+    return f"{moment[8:10]}.{moment[5:7]}{clock}"
+
+
+async def _twin(user_id: str, title: str, repeats: bool) -> Optional[Any]:
+    """An open task of the same words, without endings; a repeating one and a one-time one stay apart. Never raises."""
+    try:
+        wanted = _words(title)
+        return next((t for t in await deeds.open_tasks(user_id)
+                     if wanted and _words(t.title) == wanted and deeds.is_recurring(t) == repeats), None)
+    except Exception as e:  # noqa: BLE001 — the task is written then
+        logger.warning("agent twin check failed (%s)", type(e).__name__)
+        return None
 
 
 async def add_task(ctx: Ctx, args: Dict[str, Any]) -> str:
@@ -146,11 +197,21 @@ async def add_task(ctx: Ctx, args: Dict[str, Any]) -> str:
     elif args.get("remind_words"):
         why_none = "не понял когда"
     title = mcp_tasks.clean_title(strip(title)) or title
+    lasts, lasting = _lasts(words if ctx.sole_task else f"{title}\n{words}")
+    if lasting:
+        title = mcp_tasks.clean_title(" ".join(title.replace(lasting, " ").split())) or title
+    deadline = (f"{d.isoformat()}T{hhmm}" if hhmm else d.isoformat()) if d else ""
+    if args.get("twin") != "ok" and (twin := await _twin(ctx.user_id, title, bool(rep))):
+        new, old = deadline or reminder, (twin.deadline if deadline else twin.reminder or twin.deadline) or ""
+        if not new or old[:16].startswith(new[:16]):                  # nothing new about it: no second one
+            return f"Уже есть: <b>{escape(twin.title)}</b> ({_day(twin.deadline or twin.reminder)}). Второй раз не записал."
+        if not rep and ctx.whom is None:
+            ctx.whom = Twin(twin, dict(args), ctx.sole_task)
+            return ""
     with _small_call(ctx):
         category = await _haiku_task_category(title)
-    deadline = (f"{d.isoformat()}T{hhmm}" if hhmm else d.isoformat()) if d else ""
     created = await deeds.create(user_id=ctx.user_id, title=title, priority=PRIORITY, category=category,
-                                 deadline=deadline, reminder=reminder,
+                                 deadline=deadline, reminder=reminder, duration=lasts,
                                  tz_offset=ctx.tz_offset, tg_id=ctx.tg_id, repeat=rep.kind if rep else "",
                                  day_of_week=rep.day_of_week if rep else None, repeat_time=rep.repeat_time if rep else None)
     if not created.ok:
@@ -162,6 +223,8 @@ async def add_task(ctx: Ctx, args: Dict[str, Any]) -> str:
     no_due = "срок не понял" if said_due and not (when["date"] or when["time"] or rep or before or odd) else ""
     repeat = {"repeat": rep.kind, "repeat_time": rep.repeat_time, "day_of_week": rep.day_of_week} if rep else None
     note = f"повторять «{odd}» не умею, записал один раз" if odd else no_due
+    if lasts:
+        note = "; ".join(filter(None, [f"длится {format_duration(lasts)}", note]))
     return task_card(title, category, PRIORITY, deadline, reminder, repeat=repeat, note=note, no_reminder=why_none)
 
 
@@ -239,7 +302,66 @@ async def _care(ctx: Ctx, items: list, have: bool, extras: dict) -> Tuple[str, l
     return card, [{k: v for k, v in i.items() if k != "category"} for i in left]
 
 
+CHECKLIST = "📋 Чеклист"
+NEXUS = "☀️ Nexus"
+_lists = ListsRepo()
+
+
+@dataclass
+class Which:
+    """Several open tasks fit the name of a checklist: she picks the one it belongs to."""
+    name: str
+    items: List[str]
+    tasks: List[Any]
+
+    def question(self) -> Tuple[str, Dict[str, Optional[dict]]]:
+        todo = {"what": "checklist", "items": self.items}
+        choices: Dict[str, Optional[dict]] = {t.title[:36]: {**todo, "name": t.title, "task": str(t.id)} for t in self.tasks[:4]}
+        choices["Отдельным делом"] = {**todo, "name": self.name, "task": ""}
+        return f"К какому делу пункты: {escape(', '.join(self.items))}?", choices
+
+    def fallback(self) -> Tuple[str, Dict[str, Any]]:
+        return "add_to_list", {"list": "checklist", "name": self.name, "task": "",
+                               "items": [{"name": i} for i in self.items]}
+
+
+def _words(text: str) -> set:
+    """The words of a title as they are compared: without the little ones, without endings."""
+    return {re.sub(r"(?<=..)[аеиоуыэюяьй]+$", "", w)[:5]
+            for w in re.findall(r"[a-zа-я0-9]+", (text or "").casefold().replace("ё", "е")) if len(w) > 2}
+
+
+async def checklist(ctx: Ctx, args: Dict[str, Any]) -> str:
+    """A list under a task: under the open one the name fits, else under a new task of that name."""
+    items = [t for t in (_title(i.get("name")) for i in args.get("items") or []) if t]
+    name, task_id = _title(args.get("name")), args.get("task")
+    if not items or not name:
+        return f"Не записал чеклист, не понял {'пункты' if name else 'к чему он'}: {escape(_title(ctx.text))}"
+    if task_id is None:                                            # not chosen by her yet
+        wanted = _words(name)
+        fits = [t for t in await deeds.open_tasks(ctx.user_id) if wanted and wanted <= _words(t.title)]
+        exact = [t for t in fits if _words(t.title) == wanted]
+        fits = exact or fits
+        if len(fits) > 1 and ctx.whom is None:
+            ctx.whom = Which(name, items, fits)
+            return ""
+        task_id, name = (str(fits[0].id), fits[0].title) if len(fits) == 1 else ("", name)
+    if not task_id:
+        created = await deeds.create(user_id=ctx.user_id, title=name, priority=PRIORITY, category="💳 Прочее")
+        if not created.ok:
+            raise RuntimeError("task not created")
+        task_id = created.task_id
+        await _wrote(ctx, "task", task_id, name)
+    rows = await _lists.add([{"name": i, "group": name, "task_rel": task_id} for i in items], CHECKLIST, NEXUS, ctx.user_id)
+    if not rows:
+        raise RuntimeError("checklist not written")
+    await _wrote(ctx, "checklist", ",".join(r["id"] for r in rows), f"чеклист «{name}»")
+    return record_card(", ".join(r["name"] for r in rows), f"чеклист «{name}»")
+
+
 async def add_to_list(ctx: Ctx, args: Dict[str, Any]) -> str:
+    if args.get("list") == "checklist":
+        return await checklist(ctx, args)
     have = args.get("list") == "have"
     items, extras = [], {}
     said = f"{ctx.text}\n{ctx.heard}"
@@ -310,6 +432,9 @@ class Whom:
     namesakes: List[dict]          # several cards answer to the name; empty: nobody has it
     similar: List[dict]            # names close to it, when nobody has it
 
+    def fallback(self) -> Tuple[str, Dict[str, Any]]:
+        return "add_note", {"text": "; ".join(_named(self.about, f) for f in self.facts)}
+
     def question(self) -> Tuple[str, Dict[str, Optional[dict]]]:
         said = "; ".join(f"«{f}»" for f in self.facts)
         said_about = {"about": self.about, "facts": self.facts}
@@ -328,7 +453,7 @@ class Whom:
             button(c["name"], {"what": "fact", "about": c["name"], "facts": self.facts, "person_id": int(c["id"])})
         if not self.namesakes:
             button(NEW_CARD, {"what": "card", **said_about})
-        choices[AS_NOTE] = {"what": "fact_note", "text": "; ".join(_named(self.about, f) for f in self.facts)}
+        choices[AS_NOTE] = {"what": "fact_note", **self.fallback()[1]}
         ask = (f"с именем «{self.about}» несколько. О ком это: {said}?" if self.namesakes
                else f"карточки «{self.about}» нет. Факт пока не записан: {said}. Создать карточку?")
         return f"{NOT_IN_MEMORY}: {ask}", choices
@@ -361,7 +486,7 @@ async def remember(ctx: Ctx, args: Dict[str, Any]) -> str:
             if ctx.whom is None:
                 ctx.whom = await asyncio.to_thread(_whom, ctx.user_id, about, fact, e.candidates or [])
                 return ""
-            if ctx.whom.about.casefold() == about.casefold():     # one question for every fact about this name
+            if isinstance(ctx.whom, Whom) and ctx.whom.about.casefold() == about.casefold():     # one question for every fact about this name
                 ctx.whom.facts.append(fact)
                 return ""
             return f"{NOT_IN_MEMORY}: карточка не выбрана. " + await add_note(ctx, _named(about, fact))
@@ -443,6 +568,11 @@ async def _take_back(user_id: str, kind: str, ref: str, written_at: datetime, tg
         res = await asyncio.to_thread(mcp_lists.undo, user_id, int(ref))
         _checked(res["outcome"])
         return int(res.get("kept") or 0)
+    elif kind == "checklist":
+        ids = ref.split(",")
+        open_ = {i["id"] for i in await _lists.get(CHECKLIST, NEXUS, user_id)}
+        await _lists.archive([i for i in ids if i in open_], user_id)
+        return len([i for i in ids if i not in open_])                 # ticked off since: she changed them
     elif kind == "care":
         _checked((await asyncio.to_thread(atelier.gateway().undo_write, user_id, int(ref)))["outcome"])
     elif kind == "change":

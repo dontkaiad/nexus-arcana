@@ -45,9 +45,9 @@ def all_tools() -> List[Dict[str, Any]]:
               title=S, when_words=S, remind_words=S),
         _tool("add_note", "Мысль, идея, вещь без «сделать»; to: arcana — магия, atelier — одежда, уход.", ["text", "to"],
               text=S, to=_enum(NOTE_TO)),
-        _tool("add_to_list", "buy — сказано купить; have — уже есть. group и price (цена покупки, не трата) — из её слов.",
+        _tool("add_to_list", "buy — купить; have — уже есть; checklist — чеклист или подзадачи, name — дело. group, price — её.",
               ["list", "items"],
-              list=_enum(("buy", "have")), items={"type": "array", "items": item}),
+              list=_enum(("buy", "have", "checklist")), items={"type": "array", "items": item}, name=S),
         _tool("remember", "Вкус, привычка, событие её, кота, человека: не заметка.", ["about", "fact"], about=S, fact=S),
         _tool("ask", "Один вопрос, 2–4 варианта.", ["question", "options"], question=S,
               options={"type": "array", "items": S}),
@@ -59,9 +59,10 @@ def all_tools() -> List[Dict[str, Any]]:
     rest = []
     if switched_on("changes"):
         rest.append(_tool(
-            "change", "Уже записанное: сделано, перенести, отменить, переименовать, метка, удалить. which и when_words — её слова.",
+            "change", "Уже записанное: сделано, перенести, отменить, переименовать, метка, длительность, удалить. which, "
+            "when_words, new_title (имя или длительность) — её слова.",
             ["what", "op", "which"], what=_enum(("task", "buy", "have", "note")),
-            op=_enum(("done", "move", "cancel", "rename", "tag", "delete")), which=S, when_words=S, new_title=S,
+            op=_enum(("done", "move", "cancel", "rename", "tag", "duration", "delete")), which=S, when_words=S, new_title=S,
             section=S, priority=S))
     if switched_on("memory"):
         rest.append(_tool("memory_change", "Факт из памяти: забыть или исправить. which — её слова о нём.", ["op", "which"],

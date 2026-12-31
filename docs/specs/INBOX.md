@@ -94,6 +94,9 @@ number of calls, tokens and the price. The state stays `new`; nothing else is wr
 | a fact about a name several cards answer to is asked about by a button for each card or «Записать заметкой», done without a model | `act.Whom`, `live._chosen` |
 | a fact about a name no card has: «Создать карточку?», a close name first; the card is made only by her press, and «Вернуть» takes it away while nothing else stands on it. Until she answers the thought is in `/unsorted` | `act.new_card`, `pg_people_repo.drop_if_empty` |
 | a message with a password is read by no model and written nowhere; she is told | `live._without_secrets` |
+| how long a task takes («на полчаса», «длительность 2 часа») is read by code; for an old task it is the change `duration` | `act._lasts`, `changes._task` |
+| a checklist or subtasks go under the open task the name fits, else under a new task of that name; several fit → buttons. «Вернуть» keeps what she has ticked off | `act.checklist` |
+| a new task with the words of an open one: with nothing new, not written; with another time, she is asked to move it or keep both; a repeating one and a one-time one stay apart | `act._twin`, `act.Twin` |
 | `/unsorted` shows the pile | `nexus/handlers/agent_ui.py` |
 | a repeated link and a closed bare link are handled by code | `live.work` |
 | a failure is said with her words; a reply lost to a restart is told by a sweep every 90 seconds | `live._spawn`, `live.sweep` |
