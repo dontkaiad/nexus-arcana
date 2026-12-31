@@ -142,7 +142,7 @@ async def test_the_bot_agent_does_not_say_saved_when_it_does_not_know():
     from nexus.agent import act
     res = {"status": "unknown", "undo_id": None, "fact": "тестовая тату", "about": "я"}
     with patch.object(act.mcp_memory, "remember", AsyncMock(return_value=res)), patch.object(act, "_wrote", AsyncMock()) as wrote:
-        line = await act.remember(type("Ctx", (), {"user_id": OWNER})(), {"fact": "тестовая тату"})
+        line = await act.remember(type("Ctx", (), {"user_id": OWNER, "text": "тестовая тату", "heard": ""})(), {"fact": "тестовая тату"})
     assert "не знаю" in line and "Запомнил" not in line
     wrote.assert_not_awaited()
 
