@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Sequence
 
 from core import claude_client, llm_fallback, manner, module_map
+from core.atelier_map import asked_wishlist
 from core.link_preview import find_urls
 from core.llm_prices import cost
 from core.date_extract import parse_when
@@ -27,7 +28,7 @@ ROUND_TOKENS = 3500          # the most one turn of looking adds to the next cal
 NEEDED_CHARS = 4000          # of what code opens itself before an answer; allergies and how to talk are never cut
 MAX_OUTPUT = 4096            # a pasted list is written out again in full
 
-SYSTEM = """Ты — агент Nexus, помощник Кай (она). Цель: ничего не потерять, всё класть туда, где найдётся.
+SYSTEM = """Ты — агент Nexus (он: «нашёл»), помощник Кай (она). Цель: ничего не потерять, всё класть туда, где найдётся.
 По порядку: не придумывать; не потерять; не спрашивать лишнего; отвечать по найденному.
 Все дела и факты мысли записать, каждое, одним ходом. Отвечать только на вопрос. Неясно — открой место, потом спроси.
 Название пиши без явных опечаток; имена, бренды и её словечки не меняй.
@@ -73,6 +74,26 @@ _QUESTION = re.compile(r"^\s*(что(?!-)|чем|чего|где|куда|ког
 
 def is_question(text: str) -> bool:
     return bool(_QUESTION.search(text or ""))
+
+
+_ASKED_FIRST = re.compile(r"^\W*(?:(?:а|и|ну|так|слушай)\s+)*(?:что(?!-|\s+если)|чем|чего|где|куда|когда(?!-)|какой|какая|какое|какие|"
+                          r"сколько|есть ли)(?![а-яё])", re.I)
+_ABOUT_HER = re.compile(r"(?<![а-яё])(?:мне|у меня|мой|моя|моё|мои|моих)(?![а-яё])", re.I)
+# «что мне приготовить» without «?»; «когда я буду дома, …» and «что купить: …» are not questions
+_ASKED_BARE = re.compile(r"^\W*(?:(?:а|и|ну|так)\s+)*(?:что|чем|где|куда|какой|какая|какое|какие|сколько)\s+(?:мне|у меня)\s[^:;\n.!]*$", re.I)
+_WRITE = re.compile(r"(?<![а-яё])(?:запиши|запомни|добавь|поставь|создай|внеси|закинь|сохрани|напомни|перенеси)", re.I)
+
+
+def only_asks(text: str) -> bool:
+    """Every sentence is a question and nothing is asked to be written: such a thought is answered and never becomes a record."""
+    text = (text or "").strip()
+    if not text or _WRITE.search(text):
+        return False
+    if _ASKED_BARE.match(text):
+        return True
+    said = [s.strip() for s in re.findall(r"[^.!?\n]+[.!?]*", text) if re.search(r"\w", s)]
+    return bool(said) and all(s.endswith("?") and (_ASKED_FIRST.match(s) or _ABOUT_HER.search(s) and not _MUST.search(s))
+                              for s in said)
 
 
 # Her own allergies and bans, asked in a short question that names nobody else: code answers with her records only, so that
@@ -237,11 +258,11 @@ def _action(call: dict) -> Dict[str, Any]:
     return {"tool": call["name"], "input": args}
 
 
-async def _open(user_id: str, need: List[Dict[str, str]], looked: List[dict]) -> str:
+async def _open(user_id: str, need: List[Dict[str, str]], looked: List[dict], cap: int = NEEDED_CHARS) -> str:
     """The looks code makes itself; one that failed does not count as made."""
     got = []
     for args in need:
-        text = await look.run(user_id, "look", args, cap=NEEDED_CHARS // len(need))
+        text = await look.run(user_id, "look", args, cap=cap // len(need))
         looked.append({"tool": "look", "input": args, **({"failed": True} if text == look.FAILED else {})})
         got.append(f"{args['place']} {args.get('about', '')}: {text}")
     return "\n".join(got)
@@ -280,6 +301,8 @@ async def _plan(user_id: str, thought: Any, *, tz_offset: int, rules: Sequence[s
         offered = [t for t in offered if t["name"] != "remember"]
     elif not has_own_words(thought.parts):
         offered = [t for t in offered if t["name"] in tools.WITHOUT_OWN_WORDS]
+    elif not thought.links and only_asks(thought.text):         # «что приготовить на ужин?» is not a task
+        offered = [t for t in offered if t["name"] not in tools.ADD]
     if asked:                                                  # one question per thought, and it has been asked
         offered = [t for t in offered if t["name"] != "ask"]
         said += "\nНа твой вопрос ответ уже есть в тексте: действуй."
@@ -300,6 +323,9 @@ async def _plan(user_id: str, thought: Any, *, tz_offset: int, rules: Sequence[s
     if wants_words:
         need = needed_before_answer(thought.text, "", out["looked"])
         said += "\n\nУже открыто для ответа, второй раз не открывай:\n" + await _open(user_id, need, out["looked"])
+        wish = asked_wishlist(thought.text)              # the wishlist lives in the Atelier, not in the purchases
+        if wish:
+            said += "\n" + await _open(user_id, [wish], out["looked"], LOOK_CHARS)
         messages[0]["content"] = said
         last_in = tokens(system + said) + TOOLS_TOKENS
 
@@ -384,7 +410,7 @@ async def _plan(user_id: str, thought: Any, *, tz_offset: int, rules: Sequence[s
                     entry["found"] = True
                 out["looked"].append(entry)
             elif c in looks:
-                text = "слишком много за раз, не смотрела"
+                text = "слишком много за раз, не открыто"
             else:
                 text = refused.get(c["id"], "принято")
             results.append({"type": "tool_result", "tool_use_id": c["id"], "content": text})

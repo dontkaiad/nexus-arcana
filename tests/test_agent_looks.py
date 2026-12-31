@@ -237,3 +237,39 @@ async def test_allergies_come_first_and_as_a_list(monkeypatch):
 def test_a_cherry_colour_is_not_the_wishlist():
     from core.atelier_map import _state
     assert _state("things", "найди вишнёвый шарф") == "owned" and _state("вишлист", "") == "wishlist"
+
+
+@pytest.mark.parametrize("text,asks", [
+    ("что мне можно приготовить на ужин?", True), ("Что приготовить на ужин?", True), ("а какие у меня дела завтра?", True),
+    ("что мне надо сделать сегодня?", True), ("что мне приготовить на ужин", True), ("где зонт? и сколько у меня ламп?", True),
+    ("у меня есть зонт?", True),
+    ("надо купить зонт?", False), ("завтра в 15 стоматолог. что приготовить на ужин?", False),
+    ("запиши: что приготовить на ужин?", False), ("напомни завтра спросить, где зонт?", False),
+    ("что если сделать лампу из банки?", False), ("что купить: зонт, лампа", False), ("когда буду в центре, забрать зонт", False),
+    ("что мне сказали: пить воду", False), ("забрать зонт завтра", False), ("", False)])
+def test_what_is_only_a_question(text, asks):
+    from nexus.agent import brain
+    assert brain.only_asks(text) is asks
+
+
+async def test_a_question_never_becomes_a_record(monkeypatch):
+    from nexus.agent import brain, tools
+    from tests.test_agent_brain import U as BU, Model, offered, thought, use
+    model = Model(monkeypatch, [use("add_task", title="Что приготовить на ужин")])
+    got = await brain.plan(BU, thought("что мне можно приготовить на ужин?"))
+    assert not set(tools.ADD) & set(offered(model.requests[0])) and got["actions"] == []
+    model = Model(monkeypatch, [use("add_task", title="Забрать зонт")])
+    got = await brain.plan(BU, thought("завтра забрать зонт. что приготовить на ужин?"))
+    assert set(tools.ADD) <= set(offered(model.requests[0])) and [a["tool"] for a in got["actions"]] == ["add_task"]
+
+
+async def test_the_wishlist_is_open_before_the_first_call(monkeypatch, wardrobe):
+    from nexus.agent import brain
+    from tests.test_agent_brain import U as BU, Model, thought, use
+    model = Model(monkeypatch, [use("answer", text="вот")])
+    got = await brain.plan(BU, thought("что у меня из одежды в вишлисте?"))
+    said = model.requests[0]["messages"][0]["content"]
+    assert "Вишлист: всего" in said and "из них" in said and got["calls"] == 1
+    assert {"place": "atelier", "shelf": "wishlist", "query": "одежды"} in [c["input"] for c in got["looked"]]
+    await brain.plan(BU, thought("что купить из еды?"))
+    assert "Вишлист" not in model.requests[1]["messages"][0]["content"]

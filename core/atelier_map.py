@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import re
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from core import module_map
 from core.atelier.answer import _found, stem
@@ -25,6 +25,15 @@ def _state(shelf: str, said: str) -> str:
     if "архив" in low or "archive" in low:
         return "archived"
     return "wishlist" if re.search(r"виш-?лист|wish|хочу купить", low) else "owned"
+
+
+def asked_wishlist(text: str) -> Optional[Dict[str, str]]:
+    """The look at the wishlist when her words name it, with the kinds of things she named; None when they do not."""
+    words = re.findall(r"[\w-]+", (text or "").casefold().replace("ё", "е"))
+    if not any(re.match(r"виш-?лист|wish-?list", w) for w in words):
+        return None
+    kinds = [w for w in words if any(w.startswith(key) for key in GROUPS)]
+    return {"place": "atelier", "shelf": "wishlist", "query": " ".join(kinds)}
 
 
 def _things(rows: List[Dict[str, Any]], state: str, query: str) -> Listing:
@@ -77,4 +86,4 @@ async def _atelier(user_id: str, shelf: str, about: str, query: str) -> Any:
             + (f". Отсюда не открываются, смотреть в приложении Ателье: {', '.join(closed)}" if closed else ""))
 
 
-PLACES = [Place("atelier", "atelier", "одежда, косметика, уход (add_note to=atelier)", _atelier)]
+PLACES = [Place("atelier", "atelier", "одежда, косметика, уход, вишлист (add_note to=atelier)", _atelier)]
