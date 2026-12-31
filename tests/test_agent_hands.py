@@ -99,6 +99,7 @@ def world(monkeypatch):
     monkeypatch.setenv("NEXUS_INBOX", "1")
     monkeypatch.setenv("AGENT_KINDS", ",".join(live.KINDS))
     monkeypatch.setattr(live, "WAIT", 0.05)
+    monkeypatch.setattr(live, "ASKED_WAIT", live.WAIT)
     monkeypatch.setattr(manner, "_records", {"nexus": 0, "arcana": 0})     # a remark under every third record: from zero in each test
     monkeypatch.setattr(llm_budget, "agent_may_run", lambda: True)
     monkeypatch.setattr(act, "_haiku_task_category", AsyncMock(return_value="💳 Прочее"))

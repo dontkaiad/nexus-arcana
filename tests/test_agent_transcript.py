@@ -368,7 +368,7 @@ async def writes(w):
 
 async def looks_then_answer(w):
     await w.say("корм уже в списке?", [use("look", place="purchases", query="корм")],
-                [use("answer", text="В покупках корма нет.")], [use("answer", text="В покупках корма нет.")])
+                [use("answer", text="В покупках корма нет.")])
 
 
 async def question_answered_by_button(w):
@@ -531,6 +531,7 @@ def world(monkeypatch, request, own_tags):
                         ("LLM_USAGE_LOG", "1"), ("LLM_PROVIDER", "claude")):
         monkeypatch.setenv(name, value)
     monkeypatch.setattr(live, "WAIT", 0.05)
+    monkeypatch.setattr(live, "ASKED_WAIT", 0.05)
     monkeypatch.setattr(live, "_spare", {})
     monkeypatch.setattr(manner, "_records", {"nexus": 0, "arcana": 0})
     monkeypatch.setattr(manner, "_last", {})
