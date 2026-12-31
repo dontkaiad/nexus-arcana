@@ -10,7 +10,7 @@ import pytest
 from core import memory_rag, memory_repeats
 from tests._people_helpers import insert_person
 from tests.test_agent_brain import Model, use
-from tests.test_agent_hands import U, _sql, world  # noqa: F401 — the fixture
+from tests.test_agent_hands import U, _message, _sql, world  # noqa: F401 — the fixture
 
 OLD = "любит чай"
 
@@ -84,3 +84,139 @@ async def test_after_a_merge_the_undo_does_not_claim_more_than_it_did(world, mem
     assert await memory_write.answer(U, proposal, "merge") == "done"
     write = _sql("SELECT id FROM mcp_memory_writes WHERE user_id = :u ORDER BY id DESC LIMIT 1", u=U)[0].id
     assert (await mcp_memory.undo_write(U, write))["outcome"] == "changed_since"
+
+
+# ── whom a fact is about, and what never goes to Memory ──────────────────────
+
+@pytest.fixture
+def people(world, memory, monkeypatch):  # noqa: F811
+    """One friend, two namesakes and a cat."""
+    from core import memory_clash
+    from core.repos import pg_cats_repo, pg_people_repo
+
+    def clean():
+        for table in ("notes", "tasks", "cats"):
+            _sql(f"DELETE FROM {table} WHERE user_id = :u", u=U)
+
+    clean()
+    monkeypatch.setattr(memory_clash, "ask_model", AsyncMock(return_value="[]"))
+    pg_people_repo.create(U, "Вымышляна", [], status="confirmed")
+    for who in ("первая", "вторая"):
+        pg_people_repo.create(U, "Выдуманна", [], status="confirmed", about=who)
+    pg_cats_repo.create(U, "Тучка")
+
+    async def say(words, *calls):
+        model = Model(monkeypatch, [use("remember", f"t{i}", about=a, fact=f) for i, (a, f) in enumerate(calls)])
+        before = len(world.texts())
+        await world.say(words)
+        return world.texts()[before:], model
+
+    yield say
+    clean()
+
+
+def _facts():
+    return [tuple(r) for r in _sql(
+        "SELECT m.fact_text, p.about, p.name, c.name FROM memories m LEFT JOIN people p ON p.id = m.person_id "
+        "LEFT JOIN cats c ON c.id = m.cat_id WHERE m.user_id = :u AND m.is_current AND NOT m.is_archived ORDER BY m.id", u=U)]
+
+
+def _notes():
+    return [r.title for r in _sql("SELECT title FROM notes WHERE user_id = :u AND NOT is_archived ORDER BY id", u=U)]
+
+
+@pytest.mark.parametrize("about, row", [("я", (None, "Кай", None)), ("Вымышляна", (None, "Вымышляна", None)),
+                                        ("Тучка", (None, None, "Тучка"))])
+async def test_a_fact_goes_to_whom_it_is_about_once_and_goes_back(world, people, about, row):  # noqa: F811
+    await people(f"{about}: выдуманная привычка", (about, "боится выдуманного"))
+    assert _facts() == [("боится выдуманного", *row)] and _notes() == []
+    await world.press(world.buttons()["↩️ Вернуть"])
+    assert _facts() == []
+
+
+async def test_of_namesakes_she_is_asked_and_the_button_writes_to_that_card(world, people):  # noqa: F811
+    said, model = await people("Выдуманна любит мяту", ("Выдуманна", "любит мяту"))
+    assert "О ком это" in said[0] and _facts() == [] and _notes() == []
+    buttons = world.buttons()
+    assert {"Выдуманна · первая", "Выдуманна · вторая", "Записать заметкой"} <= set(buttons)
+    await world.press(buttons["Выдуманна · вторая"])
+    assert _facts() == [("любит мяту", "вторая", "Выдуманна", None)] and _notes() == [] and len(model.requests) == 1
+    await world.press(world.buttons()["↩️ Вернуть"])
+    assert _facts() == []
+
+
+async def test_of_namesakes_a_note_keeps_the_name(world, people):  # noqa: F811
+    await people("Выдуманна любит мяту", ("Выдуманна", "любит мяту"))
+    await world.press(world.buttons()["Записать заметкой"])
+    assert _notes() == ["Выдуманна: любит мяту"] and _facts() == []
+    await world.press(world.buttons()["↩️ Вернуть"])
+    assert _notes() == []
+
+
+async def test_an_unknown_name_is_kept_in_the_note_and_said(world, people):  # noqa: F811
+    said, _ = await people("Незнакомыч любит шахматы", ("Незнакомыч", "любит шахматы"))
+    assert "такой карточки нет" in said[0] and _notes() == ["Незнакомыч: любит шахматы"] and _facts() == []
+    assert "<i>" not in said[0]                                      # nothing says it was remembered
+
+
+async def test_two_facts_of_one_message_both_go_back(world, people):  # noqa: F811
+    await people("люблю туман и не люблю гвозди", ("я", "любит туман"), ("я", "не любит гвозди"))
+    assert [f[0] for f in _facts()] == ["любит туман", "не любит гвозди"]
+    await world.press(world.buttons()["↩️ Вернуть"])
+    assert _facts() == []
+
+
+async def test_an_allergy_is_kept_as_an_allergy_and_goes_back(world, people):  # noqa: F811
+    await people("у меня аллергия на выдуманный орех", ("я", "аллергия на выдуманный орех"))
+    got = _sql("SELECT s.code FROM memories m JOIN memory_sections s ON s.id = m.section_id WHERE m.user_id = :u", u=U)
+    assert [r.code for r in got] == ["allergies"]
+    await world.press(world.buttons()["↩️ Вернуть"])
+    assert _facts() == []
+
+
+async def test_a_repeat_writes_nothing_and_its_undo_keeps_the_fact(world, people):  # noqa: F811
+    await people("люблю росу", ("я", "любит росу"))
+    said, _ = await people("люблю росу", ("я", "любит росу"))
+    assert "это уже было" in said[0] and len(_facts()) == 1
+    await world.press(world.buttons()["↩️ Вернуть"])
+    assert len(_facts()) == 1
+
+
+@pytest.mark.parametrize("words", ["пароль от вайфая: Zaq12wsxQ", "запомни пин карты 4821"])
+async def test_a_password_reaches_no_model_and_no_table(world, people, words):  # noqa: F811
+    said, model = await people(words, ("я", words))
+    assert model.requests == [] and world.old == [] and "менеджер паролей" in said[0]
+    assert words.split()[-1] not in said[0]
+    assert _facts() == [] and _notes() == []
+    assert words not in [r.text for r in _sql("SELECT text FROM inbox_thoughts WHERE user_id = :u", u=U)]
+
+
+async def test_the_other_messages_beside_a_password_are_still_read(world, people, monkeypatch):  # noqa: F811
+    model = Model(monkeypatch, [use("remember", about="я", fact="любит туман")])
+    from nexus.agent import live
+    from nexus.handlers import inbox
+    for n, words in enumerate(["люблю туман", "запомни пин карты 4821"]):
+        msg = _message(world.bot, words, message_id=800 + n, from_bot=False)
+        inbox.take(msg, U, "text", words)
+        assert await live.take(msg, words, U)
+    await inbox.drain()
+    await live.drain()
+    assert "4821" not in json.dumps(model.requests, ensure_ascii=False, default=str) and [f[0] for f in _facts()] == ["любит туман"]
+
+
+async def test_forwarded_words_are_never_offered_to_memory(world, people, monkeypatch):  # noqa: F811
+    from datetime import datetime, timezone
+
+    from aiogram.types import MessageOriginHiddenUser
+
+    from nexus.agent import live
+    from nexus.handlers import inbox
+    words = "я обожаю кабачки, запиши"
+    model = Model(monkeypatch, [use("add_note", text=words, to="notes")])
+    origin = MessageOriginHiddenUser(date=datetime.now(timezone.utc), sender_user_name="кто-то")
+    msg = _message(world.bot, words, from_bot=False).model_copy(update={"forward_origin": origin}).as_(world.bot)
+    inbox.take(msg, U, "text", words)
+    assert await live.take(msg, words, U)
+    await inbox.drain()
+    await live.drain()
+    assert "remember" not in [t["name"] for t in model.requests[0]["tools"]] and _facts() == []
