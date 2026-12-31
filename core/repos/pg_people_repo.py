@@ -6,6 +6,8 @@ async callers wrap in asyncio.to_thread.
 `tg_username`, `vk_id` — производные от основных аккаунтов (для UI и инструментов)."""
 from __future__ import annotations
 
+import difflib
+
 import re
 from datetime import date
 from typing import Dict, List, Optional, Tuple
@@ -14,6 +16,7 @@ from sqlalchemy import and_, func, insert, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from core.db import get_engine
+from core.memory_current import current_sql
 from core import name_mentions
 from core.people import aliases_norm_for, mention_candidates, norm_forms
 from core.owner import require_owner
@@ -201,6 +204,31 @@ def resolve_mention(user_id: str, mention: str, quote: str = "") -> Tuple[List[D
         return [people_[i] for i in ids], []
     loose = set(norm_forms(mention)[1:])
     return [], [people_[r.id] for r in rows if loose & set(r.aliases_norm or [])]
+
+
+def similar(user_id: str, mention: str, limit: int = 2) -> List[Dict]:
+    """Cards a name nobody has may stand for: they share a word of it, or the spelling is close. Only offered, never chosen."""
+    _found, offered = resolve_mention(user_id, mention)
+    with get_engine().connect() as c:
+        names = {r.name.casefold(): {"id": r.id, "name": r.name} for r in c.execute(text(
+            "SELECT id, name FROM people WHERE user_id = :u AND status <> 'rejected' AND NOT is_self ORDER BY id"), {"u": user_id})}
+    close = [names[n] for n in difflib.get_close_matches(mention.casefold(), list(names), n=limit, cutoff=0.75)]
+    picked = {int(p["id"]): {"id": p["id"], "name": p["name"]} for p in [*offered, *close]}
+    return list(picked.values())[:limit]
+
+
+def drop_if_empty(user_id: str, card_id: int) -> bool:
+    """The undo of a card made by a button: it goes (as a rejected one) only while nothing else stands on it."""
+    with get_engine().begin() as c:
+        row = c.execute(text(
+            "UPDATE people p SET status = 'rejected', updated_at = now() WHERE p.id = :i AND p.user_id = :u AND NOT p.is_self "
+            "AND p.relation IS NULL AND p.about IS NULL AND p.birthday IS NULL "
+            "AND NOT EXISTS (SELECT 1 FROM memories m WHERE m.user_id = :u AND p.subject_id IN (m.subject_id, m.related_subject_id) "
+            f"                AND ({current_sql('m')} OR m.status_id = (SELECT id FROM memory_statuses WHERE code = 'pending'))) "
+            "AND NOT EXISTS (SELECT 1 FROM clients k WHERE k.user_id = :u AND k.person_id = p.id) "
+            "AND NOT EXISTS (SELECT 1 FROM person_accounts a WHERE a.user_id = :u AND a.person_id = p.id) "
+            "RETURNING p.id"), {"i": card_id, "u": require_owner(user_id)}).first()
+    return row is not None
 
 
 def confirmed_facts(user_id: str, person_id: int, limit: int = 20) -> List[Dict]:

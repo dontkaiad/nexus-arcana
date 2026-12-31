@@ -56,7 +56,7 @@ class Ctx:
     spoken_at: Optional[datetime] = None   # when the words were first said: money is dated by it
     merges: List[Dict[str, Any]] = field(default_factory=list)    # «объединить?» of Memory: asked after the reply
     new_facts: List[Any] = field(default_factory=list)           # checked against her bans after the reply
-    whom: Optional[Tuple[str, Dict[str, Optional[dict]]]] = None   # «о ком это?» and what each button then does
+    whom: Optional["Whom"] = None      # «о ком это?», to be asked with the reply
     sole_task: bool = False        # the thought holds one task: its repeat and «напомни за» are read from all the words
 
 
@@ -299,6 +299,39 @@ async def add_to_list(ctx: Ctx, args: Dict[str, Any]) -> str:
 
 NOT_IN_MEMORY = "В память не записал"
 AS_NOTE = "Записать заметкой"
+NEW_CARD = "Создать карточку"
+
+
+@dataclass
+class Whom:
+    """«О ком это?»: asked once per reply, answered by a button that code carries out (live._chosen)."""
+    about: str
+    facts: List[str]
+    namesakes: List[dict]          # several cards answer to the name; empty: nobody has it
+    similar: List[dict]            # names close to it, when nobody has it
+
+    def question(self) -> Tuple[str, Dict[str, Optional[dict]]]:
+        said = "; ".join(f"«{f}»" for f in self.facts)
+        said_about = {"about": self.about, "facts": self.facts}
+        choices: Dict[str, Optional[dict]] = {}
+
+        def button(label: str, todo: dict) -> None:
+            label = label[:36] if label[:36] not in choices else f"{label[:30]} №{len(choices) + 1}"
+            choices[label] = todo
+
+        for c in self.namesakes[:4]:
+            cat = c["type"] == "cat"
+            who = "" if cat else (c.get("relation") or c.get("who") or "")
+            button(f"{'кот ' if cat else ''}{c['name']}" + (f" · {who}" if who else ""),
+                   {"what": "fact", **said_about, "cat_id" if cat else "person_id": int(c["id"])})
+        for c in self.similar:                                      # a close name is offered first
+            button(c["name"], {"what": "fact", "about": c["name"], "facts": self.facts, "person_id": int(c["id"])})
+        if not self.namesakes:
+            button(NEW_CARD, {"what": "card", **said_about})
+        choices[AS_NOTE] = {"what": "fact_note", "text": "; ".join(_named(self.about, f) for f in self.facts)}
+        ask = (f"с именем «{self.about}» несколько. О ком это: {said}?" if self.namesakes
+               else f"карточки «{self.about}» нет. Факт пока не записан: {said}. Создать карточку?")
+        return f"{NOT_IN_MEMORY}: {ask}", choices
 
 
 def _named(about: str, fact: str) -> str:
@@ -306,18 +339,13 @@ def _named(about: str, fact: str) -> str:
     return fact if about == "я" or about.casefold() in fact.casefold() else f"{about}: {fact}"
 
 
-def _whom(about: str, fact: str, candidates: List[dict]) -> Tuple[str, Dict[str, Optional[dict]]]:
-    """Several cards answer to the name: a button for each, done by code (live._chosen)."""
-    choices: Dict[str, Optional[dict]] = {}
-    for c in candidates[:4]:
-        cat = c["type"] == "cat"
-        card = {} if cat else pg_people_repo.get_person(c["user_id"], int(c["id"])) or {}
-        who = card.get("relation") or card.get("about") or ""
-        label = f"{'кот ' if cat else ''}{c['name']}" + (f" · {who}" if who else "")
-        label = label[:36] if label[:36] not in choices else f"{label[:30]} №{len(choices) + 1}"
-        choices[label] = {"what": "fact", "about": about, "fact": fact, "cat_id" if cat else "person_id": int(c["id"])}
-    choices[AS_NOTE] = {"what": "fact_note", "text": _named(about, fact)}
-    return f"{NOT_IN_MEMORY}: с именем «{about}» несколько. О ком это: «{fact}»?", choices
+def _whom(user_id: str, about: str, fact: str, candidates: List[dict]) -> Whom:
+    namesakes = []
+    if pg_people_repo.resolve_mention(user_id, about, fact)[0] or any(c["type"] == "cat" for c in candidates):
+        for c in candidates:
+            card = {} if c["type"] == "cat" else pg_people_repo.get_person(user_id, int(c["id"])) or {}
+            namesakes.append({**c, "relation": card.get("relation"), "who": card.get("about")})
+    return Whom(about, [fact], namesakes, [] if namesakes else pg_people_repo.similar(user_id, about))
 
 
 async def remember(ctx: Ctx, args: Dict[str, Any]) -> str:
@@ -329,12 +357,14 @@ async def remember(ctx: Ctx, args: Dict[str, Any]) -> str:
     except mcp_memory.McpMemoryError as e:
         if e.code == "secret":                                    # neither Memory nor a note keeps it
             return memory_secrets.reply(memory_secrets.find(fact) or "секрет")
-        if e.code == "ambiguous_person" and ctx.whom is None:
-            ctx.whom = _whom(about, fact, [{**c, "user_id": ctx.user_id} for c in e.candidates or []])
-            return ""
-        if e.code in ("unknown_person", "ambiguous_person"):
-            why = "такой карточки нет" if e.code == "unknown_person" else "с таким именем несколько"
-            return f"{NOT_IN_MEMORY}: {why}. " + await add_note(ctx, _named(about, fact))
+        if e.code in ("unknown_person", "ambiguous_person") and not ids:
+            if ctx.whom is None:
+                ctx.whom = await asyncio.to_thread(_whom, ctx.user_id, about, fact, e.candidates or [])
+                return ""
+            if ctx.whom.about.casefold() == about.casefold():     # one question for every fact about this name
+                ctx.whom.facts.append(fact)
+                return ""
+            return f"{NOT_IN_MEMORY}: карточка не выбрана. " + await add_note(ctx, _named(about, fact))
         # the data of a client, a fact Memory does not take: the words are not lost
         return f"{NOT_IN_MEMORY}. " + await add_note(ctx, fact)
     if res["status"] == "unknown":
@@ -351,6 +381,19 @@ async def remember(ctx: Ctx, args: Dict[str, Any]) -> str:
     # an older fact was changed: she sees what it said, and «Вернуть» brings it back
     was = "было (ушло в историю)" if res.get("replaced") else "дописал к тому, что уже было" if res.get("merged") else ""
     return f"{card}\n{was}: {escape(_title(res['old_fact']), quote=False)}" if was else card
+
+
+async def new_card(ctx: Ctx, todo: Dict[str, Any]) -> List[str]:
+    """Her «Создать карточку»: the card and its facts, by code. A card made meanwhile is used, not doubled."""
+    about = todo["about"]
+    found = (await asyncio.to_thread(pg_people_repo.resolve_mention, ctx.user_id, about))[0]
+    if len(found) == 1:
+        card = int(found[0]["id"])
+    else:
+        card = await asyncio.to_thread(pg_people_repo.create, ctx.user_id, about, [], status="confirmed")
+        await _wrote(ctx, "card", card, f"карточка «{about}»")
+    return [f"Карточка «{escape(about)}» заведена."] * (not found) + [
+        await do(ctx, "remember", {"about": about, "fact": f, "person_id": card}) for f in todo["facts"]]
 
 
 async def do(ctx: Ctx, name: str, args: Dict[str, Any]) -> str:
@@ -406,6 +449,9 @@ async def _take_back(user_id: str, kind: str, ref: str, written_at: datetime, tg
         from nexus.agent import changes
         if not await changes.take_back(user_id, ref, tg_id=tg_id):
             raise Stays("не получилось вернуть")
+    elif kind == "card":
+        if not await asyncio.to_thread(pg_people_repo.drop_if_empty, user_id, int(ref)):
+            raise Stays("на ней уже есть другое")
     elif kind == "fact":
         _checked((await mcp_memory.undo_write(user_id, int(ref)))["outcome"])
     return 0
