@@ -106,7 +106,8 @@ async def test_the_length_of_an_old_task_is_changed_and_returned(world, tasks): 
     ("позвонить соседу", "позвонить соседу", True), ("полить фикус", "полить кактус", False),
     ("купить корм", "купить корм рыбкам", False), ("помыть окна", "помыть пол", False),
     ("записаться к врачу", "записаться к ветеринару", False), ("уборка", "уборка в гараже", False),
-    ("убрать балкон", "убрать подвал", False), ("подстричь кота", "покормить кота", False)])
+    ("убрать балкон", "убрать подвал", False), ("полить грядку 1", "полить грядку 2", False),
+    ("сдать макет 12", "сдать макет", False), ("подстричь кота", "покормить кота", False)])
 def test_what_counts_as_the_same_task(first, second, same):
     assert (act._words(first) == act._words(second)) is same
 
@@ -149,3 +150,9 @@ async def test_a_failed_check_loses_nothing(world, tasks, monkeypatch):  # noqa:
     monkeypatch.setattr(act.deeds, "open_tasks", broken)
     await _add(tasks, "полить фикус")
     assert len(_tasks()) == 2
+
+
+async def test_a_sign_in_the_name_of_a_task_is_shown_as_it_was_written(world, tasks):  # noqa: F811
+    await _add(tasks, "полить фикус & кактус", "завтра")
+    said = await _add(tasks, "полить фикус & кактус", "послезавтра")
+    assert "фикус &amp; кактус" in said[0] and "&amp;amp;" not in said[0]

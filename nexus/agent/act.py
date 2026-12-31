@@ -131,7 +131,7 @@ class Twin:
     def question(self) -> Tuple[str, Dict[str, Optional[dict]]]:
         move = {"what": "task", "op": "move", "which": self.task.title, "id": str(self.task.id),
                 "when_words": self.args.get("when_words") or self.args.get("remind_words") or ""}
-        return (f"Такое дело уже есть: «{escape(self.task.title)}» ({_day(self.task.deadline or self.task.reminder)}). "
+        return (f"Такое дело уже есть: «{self.task.title}» ({_day(self.task.deadline or self.task.reminder)}). "
                 "Перенести его или записать второе?",
                 {"Перенести то": move, "Записать второе": {"what": "task_new", "args": self.fallback()[1], "sole": self.sole},
                  "Не записывать": None})
@@ -318,7 +318,7 @@ class Which:
         todo = {"what": "checklist", "items": self.items}
         choices: Dict[str, Optional[dict]] = {t.title[:36]: {**todo, "name": t.title, "task": str(t.id)} for t in self.tasks[:4]}
         choices["Отдельным делом"] = {**todo, "name": self.name, "task": ""}
-        return f"К какому делу пункты: {escape(', '.join(self.items))}?", choices
+        return f"К какому делу пункты: {', '.join(self.items)}?", choices
 
     def fallback(self) -> Tuple[str, Dict[str, Any]]:
         return "add_to_list", {"list": "checklist", "name": self.name, "task": "",
@@ -326,9 +326,9 @@ class Which:
 
 
 def _words(text: str) -> set:
-    """The words of a title as they are compared: without the little ones, without endings."""
+    """The words of a title as they are compared: without the little ones, without endings. A number always counts."""
     return {re.sub(r"(?<=..)[аеиоуыэюяьй]+$", "", w)[:5]
-            for w in re.findall(r"[a-zа-я0-9]+", (text or "").casefold().replace("ё", "е")) if len(w) > 2}
+            for w in re.findall(r"[a-zа-я0-9]+", (text or "").casefold().replace("ё", "е")) if len(w) > 2 or w.isdigit()}
 
 
 async def checklist(ctx: Ctx, args: Dict[str, Any]) -> str:
